@@ -146,13 +146,41 @@ export default function AdminDashboardPage() {
   }, [activeTab, loadScans, loadScanners, loadAuditLogs, loadSheetStatus]);
 
   useEffect(() => {
-    if (activeTab !== 'registrations' || !sheetStatus.sheetUrl || selectedRegId) {
+    if (activeTab !== 'registrations' || selectedRegId) {
       return undefined;
     }
+
+    let lastSheetSyncAt = 0;
+    const syncAndRefresh = async ({ triggerSheet = false } = {}) => {
+      if (triggerSheet && sheetStatus.sheetUrl && Date.now() - lastSheetSyncAt > 4000) {
+        lastSheetSyncAt = Date.now();
+        try {
+          await api.syncGoogleSheetNow();
+        } catch {
+          // Ignore transient/409 already-running errors during background focus sync
+        }
+      }
+      await loadRegistrations({ silent: true });
+    };
+
     const timer = setInterval(() => {
       loadRegistrations({ silent: true });
-    }, 15000);
-    return () => clearInterval(timer);
+    }, 5000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncAndRefresh({ triggerSheet: true });
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
   }, [activeTab, sheetStatus.sheetUrl, selectedRegId, loadRegistrations]);
 
   const handleQuickSheetSync = async () => {
@@ -292,7 +320,14 @@ export default function AdminDashboardPage() {
 
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
+              if (activeTab === 'registrations' && sheetStatus.sheetUrl) {
+                try {
+                  await api.syncGoogleSheetNow();
+                } catch {
+                  // Ignore if sync is already running
+                }
+              }
               loadRegistrations();
               if (activeTab === 'scans') loadScans();
             }}

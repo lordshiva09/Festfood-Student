@@ -371,10 +371,12 @@ async function fetchCsvUrlOnce(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch(url, {
+    const cacheBustedUrl = `${url}${url.includes('?') ? '&' : '?'}_ts=${Date.now()}`;
+    const response = await fetch(cacheBustedUrl, {
       method: 'GET',
       headers: {
         Accept: 'text/csv,text/plain,*/*',
+        'Cache-Control': 'no-cache',
         'User-Agent': 'FestPass-GoogleSheet-Sync/1.0',
       },
       redirect: 'follow',
@@ -547,20 +549,22 @@ async function syncFromGoogleSheet({
       }
     }
 
-    await query(
-      `INSERT INTO sync_runs (trigger_type, sheet_id, rows_total, rows_imported, rows_skipped, rows_failed, details, triggered_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
-      [
-        triggerType,
-        parsedSheet.spreadsheetId,
-        dataRows.length,
-        rowsImported,
-        rowsSkipped,
-        rowsFailed,
-        JSON.stringify({ errors: errors.slice(0, 25) }),
-        adminUser?.id || null,
-      ]
-    );
+    if (triggerType !== 'AUTO_POLL' || rowsImported > 0 || rowsFailed > 0) {
+      await query(
+        `INSERT INTO sync_runs (trigger_type, sheet_id, rows_total, rows_imported, rows_skipped, rows_failed, details, triggered_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+        [
+          triggerType,
+          parsedSheet.spreadsheetId,
+          dataRows.length,
+          rowsImported,
+          rowsSkipped,
+          rowsFailed,
+          JSON.stringify({ errors: errors.slice(0, 25) }),
+          adminUser?.id || null,
+        ]
+      );
+    }
 
     // Update lastSyncedAt timestamp in settings
     const current = await getGoogleSheetSettings();

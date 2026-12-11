@@ -77,18 +77,32 @@ export default function RegistrationDetailModal({
     loadDetails();
   }, [registrationId]);
 
+  const getEmailDomainWarning = (email) => {
+    const low = String(email || '').trim().toLowerCase();
+    const typoMatch = low.match(
+      /@(gamil\.com|gmial\.com|gnail\.com|gmaill\.com|gmal\.com|gmail\.con|yaho\.com|outlok\.com)$/
+    );
+    if (typoMatch) {
+      return `Warning: "${low}" looks like a typo (did you mean @gmail.com?). Edit the email before resending.`;
+    }
+    return '';
+  };
+
   const formatEmailOutcomeMessage = (prefix, emailDelivery, email) => {
     const status = emailDelivery?.deliveryStatus;
+    const typoWarn = getEmailDomainWarning(email);
     if (status === 'SENT') {
-      setActionTone('success');
-      return `${prefix} Email delivered to ${email} via ${emailDelivery.provider?.toUpperCase()}.`;
+      setActionTone(typoWarn ? 'warning' : 'success');
+      return `${prefix} Email submitted to ${email} via ${emailDelivery.provider?.toUpperCase()}.${
+        typoWarn ? ` ${typoWarn}` : ' (If not in Inbox, ask student to check Spam/Promotions or share the pass link below.)'
+      }`;
     }
     if (status === 'FAILED') {
       setActionTone('error');
       return `${prefix} Email delivery FAILED: ${emailDelivery.errorMessage || 'Check Email Settings tab.'}`;
     }
     setActionTone('warning');
-    return `${prefix} Preview Mode Only: email was NOT sent to Gmail because SMTP/Resend is not configured yet (open Email Settings tab to enable real delivery, or use the pass link below).`;
+    return `${prefix} Preview Mode Only: email was NOT sent to Gmail because SMTP/Resend/Apps Script is not configured yet (open Email Settings tab to enable real delivery, or use the pass link below).`;
   };
 
   const handleApprove = async () => {
@@ -97,8 +111,9 @@ export default function RegistrationDetailModal({
     setActionMsg('');
     try {
       const res = await api.approveRegistration(registrationId);
-      if (res.emailDelivery?.verificationUrlPreview) {
-        setLatestPreviewUrl(res.emailDelivery.verificationUrlPreview);
+      const passLink = res.verificationUrl || res.emailDelivery?.verificationUrlPreview;
+      if (passLink) {
+        setLatestPreviewUrl(passLink);
       }
       setActionMsg(
         formatEmailOutcomeMessage('Registration APPROVED and QR issued.', res.emailDelivery, res.email)
@@ -118,8 +133,9 @@ export default function RegistrationDetailModal({
     setActionMsg('');
     try {
       const res = await api.resendApprovalEmail(registrationId);
-      if (res.emailDelivery?.verificationUrlPreview) {
-        setLatestPreviewUrl(res.emailDelivery.verificationUrlPreview);
+      const passLink = res.verificationUrl || res.emailDelivery?.verificationUrlPreview;
+      if (passLink) {
+        setLatestPreviewUrl(passLink);
       }
       setActionMsg(
         formatEmailOutcomeMessage('Fresh verification link generated.', res.emailDelivery, res.email)
