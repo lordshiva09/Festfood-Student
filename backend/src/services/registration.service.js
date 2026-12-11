@@ -436,7 +436,7 @@ async function issueVerificationToken(client, registrationId) {
   return { rawVerifyToken, expiresAt };
 }
 
-async function approveRegistration(id, adminUser, ipAddress) {
+async function approveRegistration(id, adminUser, ipAddress, frontendBaseUrl = env.frontendUrl) {
   const txResult = await withTransaction(async (client) => {
     const regRes = await client.query(
       `SELECT r.*, u.full_name, u.email
@@ -501,7 +501,7 @@ async function approveRegistration(id, adminUser, ipAddress) {
       registrationCode: reg.registration_code,
       studentName: reg.full_name,
       email: reg.email,
-      verificationUrl: `${env.frontendUrl}/verify/${rawVerifyToken}`,
+      verificationUrl: `${(frontendBaseUrl || env.frontendUrl).replace(/\/+$/, '')}/verify/${rawVerifyToken}`,
       verificationExpiresAt: expiresAt,
     };
   });
@@ -520,7 +520,7 @@ async function approveRegistration(id, adminUser, ipAddress) {
   };
 }
 
-async function resendVerificationEmail(id, adminUser, ipAddress) {
+async function resendVerificationEmail(id, adminUser, ipAddress, frontendBaseUrl = env.frontendUrl) {
   const txResult = await withTransaction(async (client) => {
     const regRes = await client.query(
       `SELECT r.*, u.full_name, u.email
@@ -556,7 +556,7 @@ async function resendVerificationEmail(id, adminUser, ipAddress) {
       registrationCode: reg.registration_code,
       studentName: reg.full_name,
       email: reg.email,
-      verificationUrl: `${env.frontendUrl}/verify/${rawVerifyToken}`,
+      verificationUrl: `${(frontendBaseUrl || env.frontendUrl).replace(/\/+$/, '')}/verify/${rawVerifyToken}`,
       verificationExpiresAt: expiresAt,
     };
   });

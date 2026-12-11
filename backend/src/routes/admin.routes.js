@@ -50,6 +50,20 @@ function getClientIp(req) {
   return req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || null;
 }
 
+function getPublicFrontendUrl(req) {
+  const configured = env.frontendUrl || '';
+  const isLocalConfigured = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured);
+  if (configured && !isLocalConfigured) {
+    return configured;
+  }
+  const host = req.get('host');
+  if (host && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
+    const proto = req.headers['x-forwarded-proto']?.split(',')[0]?.trim() || req.protocol || 'https';
+    return `${proto}://${host}`;
+  }
+  return configured;
+}
+
 router.get('/stats', async (req, res, next) => {
   try {
     const stats = await getDashboardStats();
@@ -102,7 +116,12 @@ router.patch('/registrations/:id', async (req, res, next) => {
 
 router.post('/registrations/:id/approve', async (req, res, next) => {
   try {
-    const result = await approveRegistration(req.params.id, req.user, getClientIp(req));
+    const result = await approveRegistration(
+      req.params.id,
+      req.user,
+      getClientIp(req),
+      getPublicFrontendUrl(req)
+    );
     res.json(result);
   } catch (err) {
     next(err);
@@ -111,7 +130,12 @@ router.post('/registrations/:id/approve', async (req, res, next) => {
 
 router.post('/registrations/:id/resend-email', async (req, res, next) => {
   try {
-    const result = await resendVerificationEmail(req.params.id, req.user, getClientIp(req));
+    const result = await resendVerificationEmail(
+      req.params.id,
+      req.user,
+      getClientIp(req),
+      getPublicFrontendUrl(req)
+    );
     res.json(result);
   } catch (err) {
     next(err);

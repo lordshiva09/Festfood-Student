@@ -10,6 +10,8 @@ services:
         value: production
       - key: PORT
         value: "5000"
+      - key: FRONTEND_URL
+        value: https://festpass.onrender.com
       - key: USE_EMBEDDED_POSTGRES
         value: "false"
       - key: AUTO_SEED_ON_BOOT
