@@ -1,5 +1,5 @@
 const ENV_API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
-const DEFAULT_NATIVE_API_BASE = 'https://romantic-inc-resulting-relative.trycloudflare.com';
+const DEFAULT_NATIVE_API_BASE = 'https://festpass.onrender.com';
 const CUSTOM_API_BASE_KEY = 'festpass_custom_api_base';
 const BAKED_API_BASE_KEY = 'festpass_baked_api_base';
 const TOKEN_STORAGE_KEY = 'festpass_auth_token';

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { Pool } = require('pg');
+const { Pool, Client } = require('pg');
 const env = require('../config/env');
 const { decryptSecret } = require('../utils/crypto');
 
@@ -79,16 +79,21 @@ async function migrateLocalToRemote(
         );
 
   const { pool: sourcePool, closeExtra } = await createSourcePool();
-  const targetPool = new Pool({
+  const targetHost = new URL(targetUrl).hostname;
+  const client = new Client({
     connectionString: targetUrl,
-    ssl: useSsl ? { rejectUnauthorized: false } : false,
+    ssl: useSsl ? { rejectUnauthorized: false, servername: targetHost } : false,
+    keepAlive: true,
+    connectionTimeoutMillis: 20000,
   });
+  await client.connect();
 
   try {
+    console.log('Connected to target PostgreSQL. Ensuring schema...');
     const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
-    await targetPool.query(schemaSql);
+    await client.query(schemaSql);
+    console.log('Schema verified. Copying local FestPass data...');
 
-    const client = await targetPool.connect();
     try {
       await client.query('BEGIN');
 
@@ -442,9 +447,9 @@ async function migrateLocalToRemote(
         );
       }
 
-      // 11. Sync runs
+      // 11. Sync runs (latest 50 runs so cross-region migration stays fast)
       const syncRes = await sourcePool.query(
-        'SELECT id, trigger_type, sheet_id, rows_total, rows_imported, rows_skipped, rows_failed, error_message, details, triggered_by, created_at FROM sync_runs'
+        'SELECT id, trigger_type, sheet_id, rows_total, rows_imported, rows_skipped, rows_failed, error_message, details, triggered_by, created_at FROM sync_runs ORDER BY created_at DESC LIMIT 50'
       );
       for (const row of syncRes.rows) {
         await upsertRow(
@@ -488,11 +493,9 @@ async function migrateLocalToRemote(
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
-    } finally {
-      client.release();
     }
   } finally {
-    await targetPool.end().catch(() => {});
+    await client.end().catch(() => {});
     await sourcePool.end().catch(() => {});
     await closeExtra().catch(() => {});
   }
