@@ -245,7 +245,7 @@ export default function RegistrationDetailModal({
                 >
                   <div>{actionMsg}</div>
                   {latestPreviewUrl && (
-                    <div className="pt-1">
+                    <div className="pt-1 flex flex-wrap items-center gap-3">
                       <a
                         href={latestPreviewUrl}
                         target="_blank"
@@ -254,6 +254,13 @@ export default function RegistrationDetailModal({
                       >
                         Open Student FestPass Link <ExternalLink className="w-3.5 h-3.5" />
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard?.writeText(latestPreviewUrl)}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[#172033] text-[11px] font-bold cursor-pointer"
+                      >
+                        Copy Pass Link
+                      </button>
                     </div>
                   )}
                 </div>

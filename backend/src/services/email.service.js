@@ -173,6 +173,24 @@ async function getActiveEmailConfig() {
     }
   }
 
+  let decryptedBrevoKey = process.env.BREVO_API_KEY || '';
+  if (saved.brevoApiKeyEncrypted) {
+    try {
+      decryptedBrevoKey = decryptSecret(saved.brevoApiKeyEncrypted);
+    } catch {
+      decryptedBrevoKey = '';
+    }
+  }
+
+  let decryptedGasSecret = process.env.GAS_EMAIL_SECRET || '';
+  if (saved.gasSecretEncrypted) {
+    try {
+      decryptedGasSecret = decryptSecret(saved.gasSecretEncrypted);
+    } catch {
+      decryptedGasSecret = '';
+    }
+  }
+
   return {
     provider: (saved.provider || env.emailProvider || 'preview').toLowerCase(),
     emailFrom: saved.emailFrom || env.emailFrom,
@@ -182,6 +200,9 @@ async function getActiveEmailConfig() {
     smtpUser: saved.smtpUser || '',
     smtpPass: decryptedSmtpPass,
     resendApiKey: decryptedResendKey,
+    brevoApiKey: decryptedBrevoKey,
+    gasWebhookUrl: saved.gasWebhookUrl || process.env.GAS_EMAIL_URL || '',
+    gasSecret: decryptedGasSecret,
     updatedAt: res.rows[0]?.updated_at || null,
   };
 }
@@ -202,8 +223,11 @@ async function getEmailSettingsForAdmin() {
       smtpPort: cfg.smtpPort,
       smtpSecure: cfg.smtpSecure,
       smtpUser: cfg.smtpUser,
+      gasWebhookUrl: cfg.gasWebhookUrl,
       hasSmtpPass: Boolean(cfg.smtpPass),
       hasResendApiKey: Boolean(cfg.resendApiKey),
+      hasBrevoApiKey: Boolean(cfg.brevoApiKey),
+      hasGasSecret: Boolean(cfg.gasSecret),
       updatedAt: cfg.updatedAt,
     },
     recentLogs: logsRes.rows,
@@ -213,8 +237,8 @@ async function getEmailSettingsForAdmin() {
 async function saveEmailSettings(payload, adminUser, ipAddress) {
   const current = await getActiveEmailConfig();
   const provider = String(payload.provider || current.provider || 'preview').toLowerCase();
-  if (!['preview', 'smtp', 'resend'].includes(provider)) {
-    throw new AppError('Email provider must be preview, smtp, or resend.', 400);
+  if (!['preview', 'smtp', 'resend', 'brevo', 'gas'].includes(provider)) {
+    throw new AppError('Email provider must be preview, smtp, resend, brevo, or gas.', 400);
   }
 
   const nextSmtpUser = payload.smtpUser !== undefined ? String(payload.smtpUser).trim() : current.smtpUser;
@@ -235,6 +259,21 @@ async function saveEmailSettings(payload, adminUser, ipAddress) {
       ? String(payload.resendApiKey).trim()
       : current.resendApiKey;
 
+  const rawBrevoInput =
+    payload.brevoApiKey && String(payload.brevoApiKey).trim() !== ''
+      ? String(payload.brevoApiKey).trim()
+      : current.brevoApiKey;
+
+  const nextGasUrl =
+    payload.gasWebhookUrl !== undefined
+      ? String(payload.gasWebhookUrl).trim()
+      : current.gasWebhookUrl;
+
+  const rawGasSecretInput =
+    payload.gasSecret && String(payload.gasSecret).trim() !== ''
+      ? String(payload.gasSecret).trim()
+      : current.gasSecret;
+
   let nextFrom =
     payload.emailFrom !== undefined ? String(payload.emailFrom).trim() : current.emailFrom;
   if (
@@ -251,6 +290,12 @@ async function saveEmailSettings(payload, adminUser, ipAddress) {
   if (provider === 'resend' && !rawResendInput) {
     throw new AppError('Resend API Key is required when using Resend.', 400);
   }
+  if (provider === 'brevo' && !rawBrevoInput) {
+    throw new AppError('Brevo API Key is required when using Brevo.', 400);
+  }
+  if (provider === 'gas' && !nextGasUrl) {
+    throw new AppError('Google Apps Script Web App URL is required.', 400);
+  }
 
   const stored = {
     provider,
@@ -259,8 +304,11 @@ async function saveEmailSettings(payload, adminUser, ipAddress) {
     smtpPort: nextSmtpPort,
     smtpSecure: nextSmtpSecure,
     smtpUser: nextSmtpUser,
+    gasWebhookUrl: nextGasUrl,
     smtpPassEncrypted: rawSmtpPassInput ? encryptSecret(rawSmtpPassInput) : null,
     resendApiKeyEncrypted: rawResendInput ? encryptSecret(rawResendInput) : null,
+    brevoApiKeyEncrypted: rawBrevoInput ? encryptSecret(rawBrevoInput) : null,
+    gasSecretEncrypted: rawGasSecretInput ? encryptSecret(rawGasSecretInput) : null,
   };
 
   await query(
@@ -290,9 +338,80 @@ async function saveEmailSettings(payload, adminUser, ipAddress) {
   return getEmailSettingsForAdmin();
 }
 
+function parseSenderHeader(emailFrom) {
+  const raw = String(emailFrom || '').trim();
+  const match = raw.match(/^(.*)<([^>]+)>$/);
+  if (match) {
+    return {
+      name: match[1].trim().replace(/^["']|["']$/g, '') || 'FestPass',
+      email: match[2].trim(),
+    };
+  }
+  return { name: 'FestPass', email: raw || 'noreply@festpass.local' };
+}
+
 async function dispatchEmail({ to, subject, text, html }) {
   const cfg = await getActiveEmailConfig();
   const provider = cfg.provider;
+
+  if (provider === 'gas' && cfg.gasWebhookUrl) {
+    const sender = parseSenderHeader(cfg.emailFrom);
+    const res = await fetch(cfg.gasWebhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        secret: cfg.gasSecret || '',
+        to,
+        subject,
+        text,
+        html,
+        fromName: sender.name || 'FestPass',
+      }),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20000),
+    });
+    const rawText = await res.text();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok || !parsed || parsed.ok === false) {
+      throw new Error(
+        parsed?.error ||
+          (rawText.includes('<html')
+            ? 'Google Apps Script returned HTML instead of JSON. Ensure Web App access is set to "Anyone".'
+            : `Apps Script HTTP ${res.status}`)
+      );
+    }
+    return { provider: 'gas', deliveryStatus: 'SENT', messageId: parsed.messageId || null };
+  }
+
+  if (provider === 'brevo' && cfg.brevoApiKey) {
+    const sender = parseSenderHeader(cfg.emailFrom);
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'api-key': cfg.brevoApiKey,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: to }],
+        subject,
+        htmlContent: html,
+        textContent: text,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || `Brevo API error (${res.status})`);
+    }
+    return { provider: 'brevo', deliveryStatus: 'SENT', messageId: data.messageId || null };
+  }
 
   if (provider === 'resend' && cfg.resendApiKey) {
     const resend = new Resend(cfg.resendApiKey);
@@ -314,6 +433,9 @@ async function dispatchEmail({ to, subject, text, html }) {
       host: cfg.smtpHost,
       port: cfg.smtpPort,
       secure: cfg.smtpSecure,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
       auth: {
         user: cfg.smtpUser,
         pass: cfg.smtpPass,
@@ -339,6 +461,13 @@ async function dispatchEmail({ to, subject, text, html }) {
 
 function formatEmailDeliveryError(err) {
   const msg = String(err?.message || 'Unknown email delivery error');
+  if (
+    msg.includes('Connection timeout') ||
+    msg.includes('ETIMEDOUT') ||
+    err?.code === 'ETIMEDOUT'
+  ) {
+    return 'SMTP connection timed out (Render Free web services block outbound SMTP ports 25, 465, and 587). Switch to Gmail HTTPS (Apps Script), Brevo API, or Resend API in Email Settings.';
+  }
   if (msg.includes('534-5.7.9') || msg.includes('InvalidSecondFactor') || msg.includes('Application-specific password')) {
     return 'Gmail rejected your normal password: an App Password is required. Turn on 2-Step Verification in your Google Account, create a 16-digit App Password at myaccount.google.com/apppasswords, and paste it here.';
   }
@@ -406,7 +535,10 @@ async function sendApprovalEmail({ registrationId, to, studentName, registration
     result = { provider: cfg.provider, deliveryStatus: 'FAILED', messageId: null };
   }
 
-  const shouldStorePreview = result.provider === 'preview' || env.nodeEnv !== 'production';
+  const shouldStorePreview =
+    result.provider === 'preview' ||
+    result.deliveryStatus === 'FAILED' ||
+    env.nodeEnv !== 'production';
 
   await query(
     `INSERT INTO email_logs (registration_id, recipient_email, subject, provider, delivery_status, verification_url_preview, error_message)

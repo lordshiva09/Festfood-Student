@@ -7,8 +7,32 @@ import {
   AlertCircle,
   KeyRound,
   Info,
+  Copy,
 } from 'lucide-react';
 import { api } from '../lib/api';
+
+const APPS_SCRIPT_EMAIL_CODE = `function doPost(e) {
+  try {
+    var data = JSON.parse(e.postData.contents || '{}');
+    var EXPECTED_SECRET = 'festpass-gmail-relay-2026';
+    if (data.secret !== EXPECTED_SECRET) {
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Invalid secret' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    MailApp.sendEmail({
+      to: data.to,
+      subject: data.subject,
+      body: data.text || '',
+      htmlBody: data.html || '',
+      name: data.fromName || 'FestPass'
+    });
+    return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
 
 export default function EmailSettingsPanel() {
   const [loading, setLoading] = useState(true);
@@ -25,11 +49,22 @@ export default function EmailSettingsPanel() {
   const [hasSmtpPass, setHasSmtpPass] = useState(false);
   const [resendApiKey, setResendApiKey] = useState('');
   const [hasResendApiKey, setHasResendApiKey] = useState(false);
+  const [brevoApiKey, setBrevoApiKey] = useState('');
+  const [hasBrevoApiKey, setHasBrevoApiKey] = useState(false);
+  const [gasWebhookUrl, setGasWebhookUrl] = useState('');
+  const [gasSecret, setGasSecret] = useState('');
+  const [hasGasSecret, setHasGasSecret] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
 
   const [testRecipient, setTestRecipient] = useState('');
   const [recentLogs, setRecentLogs] = useState([]);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+
+  const isCloudHost =
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1';
 
   const loadSettings = async () => {
     setLoading(true);
@@ -43,8 +78,11 @@ export default function EmailSettingsPanel() {
       setSmtpPort(s.smtpPort || 587);
       setSmtpSecure(Boolean(s.smtpSecure));
       setSmtpUser(s.smtpUser || '');
+      setGasWebhookUrl(s.gasWebhookUrl || '');
       setHasSmtpPass(Boolean(s.hasSmtpPass));
       setHasResendApiKey(Boolean(s.hasResendApiKey));
+      setHasBrevoApiKey(Boolean(s.hasBrevoApiKey));
+      setHasGasSecret(Boolean(s.hasGasSecret));
       setRecentLogs(res.recentLogs || []);
       if (!testRecipient && s.smtpUser) {
         setTestRecipient(s.smtpUser);
@@ -75,11 +113,18 @@ export default function EmailSettingsPanel() {
         smtpUser,
         smtpPass: smtpPass || undefined,
         resendApiKey: resendApiKey || undefined,
+        brevoApiKey: brevoApiKey || undefined,
+        gasWebhookUrl,
+        gasSecret: gasSecret || undefined,
       });
       setSmtpPass('');
       setResendApiKey('');
+      setBrevoApiKey('');
+      setGasSecret('');
       setHasSmtpPass(Boolean(res.settings?.hasSmtpPass));
       setHasResendApiKey(Boolean(res.settings?.hasResendApiKey));
+      setHasBrevoApiKey(Boolean(res.settings?.hasBrevoApiKey));
+      setHasGasSecret(Boolean(res.settings?.hasGasSecret));
       setEmailFrom(res.settings?.emailFrom || emailFrom);
       setFeedback(
         provider === 'preview'
@@ -111,6 +156,12 @@ export default function EmailSettingsPanel() {
     }
   };
 
+  const handleCopyScript = () => {
+    navigator.clipboard?.writeText(APPS_SCRIPT_EMAIL_CODE);
+    setCopiedScript(true);
+    setTimeout(() => setCopiedScript(false), 2000);
+  };
+
   if (loading) {
     return (
       <div className="bg-white rounded-3xl border border-emerald-900/10 p-10 text-center text-sm text-slate-500">
@@ -129,22 +180,35 @@ export default function EmailSettingsPanel() {
             </div>
             <div>
               <h2 className="text-lg font-extrabold text-[#172033]">
-                Live Email Delivery Configuration (Gmail SMTP / Resend)
+                Live Email Delivery Configuration
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Configure Gmail SMTP or Resend so clicking <strong>APPROVE</strong> or{' '}
+                Configure an HTTPS relay (<strong>Gmail Apps Script</strong> / <strong>Brevo</strong> /{' '}
+                <strong>Resend</strong>) or <strong>SMTP</strong> so clicking <strong>APPROVE</strong> or{' '}
                 <strong>Resend Pass Email</strong> delivers real verification links to students.
               </p>
             </div>
           </div>
+
+          {provider === 'smtp' && isCloudHost && (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3 text-xs text-amber-950">
+              <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <strong>Render Free Tier blocks SMTP ports (25, 465, 587):</strong> Gmail SMTP will
+                time out on Render Free web services. Select <strong>Gmail HTTPS (Apps Script)</strong>{' '}
+                or <strong>Brevo API</strong> below — both send over HTTPS (port 443) for free without a
+                custom domain.
+              </div>
+            </div>
+          )}
 
           {provider === 'preview' && (
             <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3 text-xs text-amber-950">
               <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
               <div>
                 <strong>Currently in Preview Mode:</strong> Emails are only logged in the database
-                and not sent to students&apos; Gmail inboxes yet. Select <strong>Gmail / SMTP</strong>{' '}
-                or <strong>Resend</strong> below to enable real email delivery.
+                and not sent to students&apos; Gmail inboxes yet. Select an HTTPS provider below to
+                enable live email delivery.
               </div>
             </div>
           )}
@@ -169,10 +233,12 @@ export default function EmailSettingsPanel() {
               <label className="block text-xs font-bold text-[#172033] mb-2">
                 Email Provider
               </label>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {[
-                  { id: 'smtp', label: 'Gmail / SMTP' },
+                  { id: 'gas', label: 'Gmail HTTPS (Apps Script)' },
+                  { id: 'brevo', label: 'Brevo API (300/day)' },
                   { id: 'resend', label: 'Resend API' },
+                  { id: 'smtp', label: 'Gmail / SMTP' },
                   { id: 'preview', label: 'Preview Only' },
                 ].map((opt) => (
                   <button
@@ -190,6 +256,59 @@ export default function EmailSettingsPanel() {
                 ))}
               </div>
             </div>
+
+            {provider === 'gas' && (
+              <div className="space-y-3 p-4 rounded-2xl bg-[#F4FAF7] border border-emerald-100">
+                <div>
+                  <label className="block text-xs font-bold text-[#172033] mb-1">
+                    Google Apps Script Web App URL
+                  </label>
+                  <input
+                    type="url"
+                    required
+                    value={gasWebhookUrl}
+                    onChange={(e) => setGasWebhookUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#172033] mb-1">
+                    Relay Secret{' '}
+                    {hasGasSecret && (
+                      <span className="text-[#00845A]">(Saved — leave blank to keep)</span>
+                    )}
+                  </label>
+                  <input
+                    type="password"
+                    value={gasSecret}
+                    onChange={(e) => setGasSecret(e.target.value)}
+                    placeholder={hasGasSecret ? '••••••••••••' : 'festpass-gmail-relay-2026'}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            )}
+
+            {provider === 'brevo' && (
+              <div className="space-y-3 p-4 rounded-2xl bg-[#F4FAF7] border border-emerald-100">
+                <div>
+                  <label className="block text-xs font-bold text-[#172033] mb-1">
+                    Brevo API Key (xkeysib-...){' '}
+                    {hasBrevoApiKey && (
+                      <span className="text-[#00845A]">(Saved — leave blank to keep)</span>
+                    )}
+                  </label>
+                  <input
+                    type="password"
+                    value={brevoApiKey}
+                    onChange={(e) => setBrevoApiKey(e.target.value)}
+                    placeholder={hasBrevoApiKey ? 'xkeysib-••••••••••••' : 'xkeysib-xxxxxxxxxxxxx'}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            )}
 
             {provider === 'smtp' && (
               <div className="space-y-4 p-4 rounded-2xl bg-[#F4FAF7] border border-emerald-100">
@@ -330,41 +449,49 @@ export default function EmailSettingsPanel() {
           </div>
         </div>
 
-        {/* Right: Gmail App Password Guide */}
+        {/* Right: Setup Guide */}
         <div className="bg-white rounded-3xl border border-emerald-900/10 shadow-sm p-6 space-y-4 self-start">
           <h3 className="text-sm font-extrabold text-[#172033]">
-            Gmail SMTP Setup (30 Seconds)
+            Free Render HTTPS Email Setup (Gmail Apps Script)
           </h3>
-          <ol className="text-xs text-slate-600 space-y-2.5 list-decimal list-inside leading-relaxed">
+          <ol className="text-xs text-slate-600 space-y-2 list-decimal list-inside leading-relaxed">
             <li>
-              Open your Google Account → <strong>Security</strong> and turn ON{' '}
-              <strong>2-Step Verification</strong>.
-            </li>
-            <li>
-              Visit{' '}
+              Open{' '}
               <a
-                href="https://myaccount.google.com/apppasswords"
+                href="https://script.google.com"
                 target="_blank"
                 rel="noreferrer"
                 className="font-bold text-[#00845A] underline"
               >
-                myaccount.google.com/apppasswords
+                script.google.com
               </a>{' '}
-              and create an App Password named <code>FestPass</code>.
+              using your Gmail and click <strong>New project</strong>.
+            </li>
+            <li>Paste the relay code below and save.</li>
+            <li>
+              Click <strong>Deploy → New deployment → Web app</strong>, set{' '}
+              <strong>Execute as: Me</strong> and <strong>Who has access: Anyone</strong>, then
+              authorize Gmail once.
             </li>
             <li>
-              Copy the 16-character code Google gives you (normal Gmail login password does{' '}
-              <strong>NOT</strong> work for SMTP).
-            </li>
-            <li>
-              Select <strong>Gmail / SMTP</strong> here, enter your Gmail + that 16-character App
-              Password, click <strong>Save Email Settings</strong>, and test!
+              Paste the <code>/exec</code> Web App URL here with secret{' '}
+              <code>festpass-gmail-relay-2026</code> and save!
             </li>
           </ol>
-          <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-3">
-            Your App Password / API key is encrypted with AES-256-GCM before being stored in
-            PostgreSQL.
-          </p>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={handleCopyScript}
+              className="absolute right-2 top-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+            >
+              <Copy className="w-3 h-3" />
+              {copiedScript ? 'Copied' : 'Copy'}
+            </button>
+            <pre className="rounded-xl bg-slate-950 text-emerald-200 p-3 pt-9 text-[10px] overflow-x-auto leading-relaxed">
+              {APPS_SCRIPT_EMAIL_CODE}
+            </pre>
+          </div>
         </div>
       </div>
 
