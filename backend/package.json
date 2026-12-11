@@ -1,0 +1,38 @@
+{
+  "name": "festpass-backend",
+  "version": "1.0.0",
+  "description": "FestPass College Fest Registration and Food Collection Management Backend",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "migrate": "node src/db/migrate.js",
+    "seed": "node src/db/seed.js",
+    "db:push-local": "node src/db/migrateLocalToRemote.js",
+    "test": "node --test tests/workflow.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "embedded-postgres": "^17.12.0-beta.19"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.6",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
+    "resend": "^6.43.2",
+    "xlsx": "^0.18.5",
+    "zod": "^4.6.7"
+  }
+}

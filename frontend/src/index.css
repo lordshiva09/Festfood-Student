@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+:root {
+  --fp-dark-green: #004D32;
+  --fp-primary-green: #00845A;
+  --fp-light-green: #DDF8EC;
+  --fp-white: #FFFFFF;
+  --fp-dark-text: #172033;
+}
+
+body {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: var(--fp-dark-text);
+}
+
+.font-fest-script {
+  font-family: 'Caveat', cursive;
+}
+
+@keyframes pulseRing {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.04); opacity: 1; }
+}
+
+.animate-soft-pulse {
+  animation: pulseRing 2.6s ease-in-out infinite;
+}
+
+/* Dedicated print layout: print ONLY the chosen card with exact colors */
+@media print {
+  @page {
+    size: auto;
+    margin: 10mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  body.printing-id-card .print-qr-wrapper {
+    display: none !important;
+  }
+
+  body.printing-qr-card .print-id-wrapper {
+    display: none !important;
+  }
+
+  .print-card-container {
+    box-shadow: none !important;
+    margin: 0 auto !important;
+    max-width: 420px !important;
+    width: 100% !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    border: 1px solid #c7d2fe !important;
+  }
+}

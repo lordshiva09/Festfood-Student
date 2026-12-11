@@ -1,0 +1,12 @@
+{
+  "appId": "com.festpass.scanner",
+  "appName": "FestPass Scanner",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "cleartext": true,
+    "androidScheme": "http"
+  }
+}

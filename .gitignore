@@ -1,0 +1,16 @@
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.env
+**/.env
+.postgres-data/
+.postgres-test-data/
+backend/uploads/photos/*
+!backend/uploads/photos/.gitkeep
+frontend/android/.gradle/
+frontend/android/app/build/
+frontend/android/build/
+frontend/android/capacitor-cordova-android-plugins/
+frontend/android/local.properties
+*.log

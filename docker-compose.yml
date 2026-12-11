@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: festpass
+      POSTGRES_PASSWORD: festpass_secure_password
+      POSTGRES_DB: festpass
+    ports:
+      - "5432:5432"
+    volumes:
+      - festpass_pgdata:/var/lib/postgresql/data
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    ports:
+      - "5000:5000"
+    environment:
+      PORT: 5000
+      NODE_ENV: production
+      DATABASE_URL: postgresql://festpass:festpass_secure_password@postgres:5432/festpass
+      USE_EMBEDDED_POSTGRES: "false"
+      FRONTEND_URL: http://localhost:5173
+      CORS_ORIGINS: http://localhost:5173
+      JWT_SECRET: replace-with-a-64-character-random-secret-string-before-deploying
+      QR_ENCRYPTION_SECRET: replace-with-a-32-character-random-aes-secret-key
+      AUTO_SEED_ON_BOOT: "true"
+
+volumes:
+  festpass_pgdata:
