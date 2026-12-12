@@ -9,8 +9,9 @@ export default function LoginPage() {
   const [searchParams] = useSearchParams();
   const redirectPath = searchParams.get('redirect') || '';
 
+  const nativeApp = isNativeApp();
   const [role, setRole] = useState(
-    redirectPath.startsWith('/scanner') || isNativeApp() ? 'scanner' : 'admin'
+    nativeApp || redirectPath.startsWith('/scanner') ? 'scanner' : 'admin'
   );
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -82,46 +83,52 @@ export default function LoginPage() {
           <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center mx-auto mb-3">
             <FestPassLogoMark className="w-7 h-7" />
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight">FestPass Staff Portal</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">
+            {nativeApp ? 'FestPass Food Scanner' : 'FestPass Staff Portal'}
+          </h1>
           <p className="text-xs text-emerald-100 mt-1">
-            Role-based access for Fest Administrators and Food Counter Staff
+            {nativeApp
+              ? 'Sign in with your Food Counter Scanner credentials'
+              : 'Role-based access for Fest Administrators and Food Counter Staff'}
           </p>
         </div>
 
         <div className="p-7">
-          {/* Role Selector */}
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#F4FAF7] border border-emerald-100 mb-6">
-            <button
-              type="button"
-              onClick={() => {
-                setRole('admin');
-                setError('');
-              }}
-              className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                role === 'admin'
-                  ? 'bg-[#004D32] text-white shadow-sm'
-                  : 'text-slate-600 hover:text-[#004D32]'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4" />
-              Admin
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setRole('scanner');
-                setError('');
-              }}
-              className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                role === 'scanner'
-                  ? 'bg-[#00845A] text-white shadow-sm'
-                  : 'text-slate-600 hover:text-[#004D32]'
-              }`}
-            >
-              <QrCode className="w-4 h-4" />
-              Food Scanner
-            </button>
-          </div>
+          {/* Role Selector (web only; native APK is dedicated to Food Scanner) */}
+          {!nativeApp && (
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#F4FAF7] border border-emerald-100 mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setRole('admin');
+                  setError('');
+                }}
+                className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  role === 'admin'
+                    ? 'bg-[#004D32] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-[#004D32]'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" />
+                Admin
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRole('scanner');
+                  setError('');
+                }}
+                className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  role === 'scanner'
+                    ? 'bg-[#00845A] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-[#004D32]'
+                }`}
+              >
+                <QrCode className="w-4 h-4" />
+                Food Scanner
+              </button>
+            </div>
+          )}
 
           {error && (
             <div className="mb-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-medium text-red-800">

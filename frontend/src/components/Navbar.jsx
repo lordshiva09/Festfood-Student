@@ -2,12 +2,13 @@ import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ShieldCheck, QrCode, LogIn, LogOut } from 'lucide-react';
 import { FestPassLogoMark } from './FestPassArtwork';
-import { api, clearAuthSession, getStoredUser } from '../lib/api';
+import { api, clearAuthSession, getStoredUser, isNativeApp } from '../lib/api';
 
 export default function Navbar() {
   const location = useLocation();
   const navigate = useNavigate();
   const user = getStoredUser();
+  const nativeApp = isNativeApp();
 
   const handleLogout = async () => {
     await api.logout();
@@ -22,8 +23,13 @@ export default function Navbar() {
         : 'text-emerald-50/90 hover:bg-white/10 hover:text-white'
     }`;
 
-  const homeDestination =
-    user?.role === 'admin' ? '/admin' : user?.role === 'scanner' ? '/scanner' : '/';
+  const homeDestination = nativeApp
+    ? '/scanner'
+    : user?.role === 'admin'
+    ? '/admin'
+    : user?.role === 'scanner'
+    ? '/scanner'
+    : '/';
 
   return (
     <header className="no-print sticky top-0 z-40 bg-[#004D32] border-b border-emerald-900/60 shadow-md">
@@ -43,13 +49,15 @@ export default function Navbar() {
         </Link>
 
         <nav className="flex items-center gap-1.5 sm:gap-2">
-          <Link
-            to="/admin"
-            className={navLinkClass(location.pathname.startsWith('/admin'))}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span className="hidden sm:inline">Admin</span>
-          </Link>
+          {!nativeApp && (
+            <Link
+              to="/admin"
+              className={navLinkClass(location.pathname.startsWith('/admin'))}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span className="hidden sm:inline">Admin</span>
+            </Link>
+          )}
 
           <Link
             to="/scanner"

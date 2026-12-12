@@ -36,9 +36,13 @@ export default function App() {
             <Route
               path="/admin"
               element={
-                <ProtectedRoute allowedRoles={['admin']}>
-                  <AdminDashboardPage />
-                </ProtectedRoute>
+                isNativeScannerApp ? (
+                  <Navigate to="/scanner" replace />
+                ) : (
+                  <ProtectedRoute allowedRoles={['admin']}>
+                    <AdminDashboardPage />
+                  </ProtectedRoute>
+                )
               }
             />
             <Route

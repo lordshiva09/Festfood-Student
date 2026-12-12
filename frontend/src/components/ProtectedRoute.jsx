@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
-import { api, clearAuthSession, getStoredToken, getStoredUser } from '../lib/api';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { api, clearAuthSession, getStoredToken, getStoredUser, isNativeApp } from '../lib/api';
 
 export default function ProtectedRoute({ allowedRoles, children }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const token = getStoredToken();
   const cachedUser = getStoredUser();
 
@@ -24,6 +25,9 @@ export default function ProtectedRoute({ allowedRoles, children }) {
         setUser(res.user);
         if (allowedRoles.includes(res.user.role)) {
           setStatus('authorized');
+        } else if (isNativeApp()) {
+          clearAuthSession();
+          setStatus('unauthorized');
         } else {
           setStatus('forbidden');
         }
@@ -38,6 +42,12 @@ export default function ProtectedRoute({ allowedRoles, children }) {
       active = false;
     };
   }, [token, allowedRoles]);
+
+  const handleSwitchAccount = async () => {
+    await api.logout();
+    clearAuthSession();
+    navigate(`/login?redirect=${encodeURIComponent(location.pathname)}`, { replace: true });
+  };
 
   if (status === 'checking') {
     return (
@@ -66,7 +76,14 @@ export default function ProtectedRoute({ allowedRoles, children }) {
         <p className="text-sm text-slate-600 mt-2">
           Your signed-in role (<strong>{user?.role}</strong>) is not authorized for this portal.
         </p>
-        <div className="mt-5 flex justify-center gap-3">
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={handleSwitchAccount}
+            className="px-4 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-sm font-semibold cursor-pointer"
+          >
+            Sign Out &amp; Switch Role
+          </button>
           {user?.role === 'scanner' && (
             <a
               href="/scanner"
