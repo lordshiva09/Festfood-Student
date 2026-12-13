@@ -277,7 +277,7 @@ async function saveEmailSettings(payload, adminUser, ipAddress) {
   let nextFrom =
     payload.emailFrom !== undefined ? String(payload.emailFrom).trim() : current.emailFrom;
   if (
-    provider === 'smtp' &&
+    (provider === 'smtp' || provider === 'brevo' || provider === 'gas') &&
     nextSmtpUser &&
     (!nextFrom || nextFrom.includes('festpass.local'))
   ) {
@@ -408,7 +408,18 @@ async function dispatchEmail({ to, subject, text, html }) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.message || `Brevo API error (${res.status})`);
+      const brevoMsg = String(data.message || `Brevo API error (${res.status})`);
+      if (res.status === 401 || /key not found|unauthorized/i.test(brevoMsg)) {
+        throw new Error(
+          'Brevo rejected the API key. Create an xkeysib-... key in Brevo (SMTP & API → API Keys) and paste it here.'
+        );
+      }
+      if (/sender|not valid|unverified/i.test(brevoMsg)) {
+        throw new Error(
+          `Brevo sender "${sender.email}" is not verified. In Brevo, verify that email under Senders, Domains & IPs → Senders.`
+        );
+      }
+      throw new Error(brevoMsg);
     }
     return { provider: 'brevo', deliveryStatus: 'SENT', messageId: data.messageId || null };
   }

@@ -450,49 +450,88 @@ export default function EmailSettingsPanel() {
         </div>
 
         {/* Right: Setup Guide */}
-        <div className="bg-white rounded-3xl border border-emerald-900/10 shadow-sm p-6 space-y-4 self-start">
-          <h3 className="text-sm font-extrabold text-[#172033]">
-            Free Render HTTPS Email Setup (Gmail Apps Script)
-          </h3>
-          <ol className="text-xs text-slate-600 space-y-2 list-decimal list-inside leading-relaxed">
-            <li>
-              Open{' '}
-              <a
-                href="https://script.google.com"
-                target="_blank"
-                rel="noreferrer"
-                className="font-bold text-[#00845A] underline"
-              >
-                script.google.com
-              </a>{' '}
-              using your Gmail and click <strong>New project</strong>.
-            </li>
-            <li>Paste the relay code below and save.</li>
-            <li>
-              Click <strong>Deploy → New deployment → Web app</strong>, set{' '}
-              <strong>Execute as: Me</strong> and <strong>Who has access: Anyone</strong>, then
-              authorize Gmail once.
-            </li>
-            <li>
-              Paste the <code>/exec</code> Web App URL here with secret{' '}
-              <code>festpass-gmail-relay-2026</code> and save!
-            </li>
-          </ol>
-
-          <div className="relative">
-            <button
-              type="button"
-              onClick={handleCopyScript}
-              className="absolute right-2 top-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
-            >
-              <Copy className="w-3 h-3" />
-              {copiedScript ? 'Copied' : 'Copy'}
-            </button>
-            <pre className="rounded-xl bg-slate-950 text-emerald-200 p-3 pt-9 text-[10px] overflow-x-auto leading-relaxed">
-              {APPS_SCRIPT_EMAIL_CODE}
-            </pre>
+        {provider === 'brevo' ? (
+          <div className="bg-white rounded-3xl border border-emerald-900/10 shadow-sm p-6 space-y-4 self-start">
+            <h3 className="text-sm font-extrabold text-[#172033]">
+              Brevo 300 Emails/Day Free Setup
+            </h3>
+            <ol className="text-xs text-slate-600 space-y-2.5 list-decimal list-inside leading-relaxed">
+              <li>
+                Open{' '}
+                <a
+                  href="https://app.brevo.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-bold text-[#00845A] underline"
+                >
+                  app.brevo.com
+                </a>{' '}
+                and sign in / create a free account (no credit card required).
+              </li>
+              <li>
+                Go to <strong>Senders, Domains &amp; IPs → Senders</strong>, add your Gmail (e.g.{' '}
+                <code>{smtpUser || 'lordshivaiqoo@gmail.com'}</code>), and verify it via the email
+                Brevo sends you.
+              </li>
+              <li>
+                Go to <strong>SMTP &amp; API → API Keys → Generate a new API key</strong> and copy
+                the <code>xkeysib-...</code> key.
+              </li>
+              <li>
+                Paste that key here, keep <strong>Sender From Header</strong> matching your verified
+                sender email, click <strong>Save Email Settings</strong>, and test below!
+              </li>
+            </ol>
+            <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-3">
+              Brevo free plan allows <strong>300 emails/day</strong> over HTTPS (port 443) and
+              works reliably on Render Free Tier.
+            </p>
           </div>
-        </div>
+        ) : (
+          <div className="bg-white rounded-3xl border border-emerald-900/10 shadow-sm p-6 space-y-4 self-start">
+            <h3 className="text-sm font-extrabold text-[#172033]">
+              Free Render HTTPS Email Setup (Gmail Apps Script)
+            </h3>
+            <ol className="text-xs text-slate-600 space-y-2 list-decimal list-inside leading-relaxed">
+              <li>
+                Open{' '}
+                <a
+                  href="https://script.google.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-bold text-[#00845A] underline"
+                >
+                  script.google.com
+                </a>{' '}
+                using your Gmail and click <strong>New project</strong>.
+              </li>
+              <li>Paste the relay code below and save.</li>
+              <li>
+                Click <strong>Deploy → New deployment → Web app</strong>, set{' '}
+                <strong>Execute as: Me</strong> and <strong>Who has access: Anyone</strong>, then
+                authorize Gmail once.
+              </li>
+              <li>
+                Paste the <code>/exec</code> Web App URL here with secret{' '}
+                <code>festpass-gmail-relay-2026</code> and save!
+              </li>
+            </ol>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={handleCopyScript}
+                className="absolute right-2 top-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+              >
+                <Copy className="w-3 h-3" />
+                {copiedScript ? 'Copied' : 'Copy'}
+              </button>
+              <pre className="rounded-xl bg-slate-950 text-emerald-200 p-3 pt-9 text-[10px] overflow-x-auto leading-relaxed">
+                {APPS_SCRIPT_EMAIL_CODE}
+              </pre>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Recent Email Logs */}
