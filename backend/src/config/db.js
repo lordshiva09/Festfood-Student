@@ -70,6 +70,14 @@ async function ensureDatabaseReady() {
     max: 20,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
+    statement_timeout: 15000,
+    query_timeout: 15000,
+    keepAlive: true,
+  });
+
+  // Prevent unhandled idle-client errors from crashing the Node process on transient cloud DB drops.
+  pool.on('error', (err) => {
+    console.error('[DB Pool Error]', err.message);
   });
 
   await pool.query('SELECT 1');

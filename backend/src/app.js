@@ -54,36 +54,39 @@ function createApp() {
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-  const authLimiter = rateLimit({
+  const createLimiter = ({ windowMs, max, error, skipSuccessfulRequests = false }) =>
+    rateLimit({
+      windowMs,
+      max,
+      skipSuccessfulRequests,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error },
+    });
+
+  const authLimiter = createLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 30,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: 'Too many login attempts. Please wait 15 minutes and try again.' },
+    max: 60,
+    skipSuccessfulRequests: true,
+    error: 'Too many login attempts. Please wait 15 minutes and try again.',
   });
 
-  const registrationLimiter = rateLimit({
+  const registrationLimiter = createLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 30,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: 'Too many registration submissions. Please try again later.' },
+    max: 250,
+    error: 'Too many registration submissions. Please try again later.',
   });
 
-  const verifyLimiter = rateLimit({
+  const verifyLimiter = createLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 120,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: 'Too many verification requests. Please wait a moment.' },
+    max: 1500,
+    error: 'Too many verification requests. Please wait a moment.',
   });
 
-  const scannerLimiter = rateLimit({
+  const scannerLimiter = createLimiter({
     windowMs: 60 * 1000,
-    max: 300,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: 'Scanner rate limit exceeded. Slow down briefly.' },
+    max: 600,
+    error: 'Scanner rate limit exceeded. Slow down briefly.',
   });
 
   app.get('/api/health', (_req, res) => {

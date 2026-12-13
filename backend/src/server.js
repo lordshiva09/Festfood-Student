@@ -24,6 +24,14 @@ async function startServer() {
     console.log(`FestPass backend listening on http://localhost:${env.port}`);
   });
 
+  // Match Render/Nginx reverse proxy keep-alive (>60s) to avoid intermittent 502s under concurrent traffic.
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+
+  process.on('unhandledRejection', (reason) => {
+    console.error('[UnhandledRejection]', reason);
+  });
+
   const shutdown = async () => {
     console.log('Shutting down FestPass backend...');
     stopAutoSyncScheduler();
