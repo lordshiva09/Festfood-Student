@@ -11,6 +11,7 @@ const {
 } = require('../utils/crypto');
 const { logAdminAction } = require('../utils/audit');
 const { sendApprovalEmail, sendRejectionEmail } = require('./email.service');
+const { resetExpiredDailyQrCodes } = require('./qr.service');
 
 function buildFullName(firstName, lastName) {
   const first = String(firstName || '').trim();
@@ -275,7 +276,10 @@ async function createRegistration(
   });
 }
 
-async function getDashboardStats() {
+async function getDashboardStats({ resetStale = true } = {}) {
+  if (resetStale) {
+    await resetExpiredDailyQrCodes();
+  }
   const statsRes = await query(`
     SELECT
       (SELECT COUNT(*)::int FROM registrations) AS total_registrations,
@@ -292,6 +296,7 @@ async function getDashboardStats() {
 }
 
 async function listRegistrations({ status = 'ALL', search = '', page = 1, limit = 25 }) {
+  await resetExpiredDailyQrCodes();
   const conditions = [];
   const params = [];
 
@@ -373,7 +378,7 @@ async function listRegistrations({ status = 'ALL', search = '', page = 1, limit 
     listParams
   );
 
-  const stats = await getDashboardStats();
+  const stats = await getDashboardStats({ resetStale: false });
 
   return {
     items: rowsRes.rows,
@@ -385,6 +390,7 @@ async function listRegistrations({ status = 'ALL', search = '', page = 1, limit 
 }
 
 async function getRegistrationDetails(id) {
+  await resetExpiredDailyQrCodes(null, id);
   const res = await query(
     `SELECT
        r.*,

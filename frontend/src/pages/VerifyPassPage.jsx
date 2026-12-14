@@ -153,8 +153,8 @@ export default function VerifyPassPage() {
             <div>
               <div className="font-extrabold text-sm">SCAN LIMIT REACHED</div>
               <p className="text-xs text-red-700 mt-0.5">
-                This QR code has already been used 3 times and is no longer valid for food
-                collection. Your Digital Student ID Card remains valid for fest entry.
+                This QR code has already been used 3 times today and will reset automatically on
+                the next date. Your Digital Student ID Card remains valid for fest entry.
               </p>
             </div>
           </div>

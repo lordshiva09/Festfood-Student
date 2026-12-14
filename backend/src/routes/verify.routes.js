@@ -1,6 +1,7 @@
 const express = require('express');
 const { query } = require('../config/db');
 const { hashToken, decryptSecret } = require('../utils/crypto');
+const { resetExpiredDailyQrCodes } = require('../services/qr.service');
 
 const router = express.Router();
 
@@ -10,6 +11,8 @@ router.get('/:token', async (req, res, next) => {
     if (rawToken.length < 24 || rawToken.length > 256) {
       return res.status(404).json({ error: 'Invalid verification link.' });
     }
+
+    await resetExpiredDailyQrCodes();
 
     const tokenHash = hashToken(rawToken);
     const result = await query(
@@ -81,7 +84,7 @@ router.get('/:token', async (req, res, next) => {
       `SELECT id, scan_number, scanned_at, scanner_username
        FROM scan_logs
        WHERE registration_id = $1 AND scan_result = 'SUCCESS'
-       ORDER BY scan_number ASC`,
+       ORDER BY scanned_at DESC, scan_number DESC`,
       [row.registration_id]
     );
 

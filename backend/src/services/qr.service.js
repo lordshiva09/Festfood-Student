@@ -2,6 +2,31 @@ const { withTransaction, query } = require('../config/db');
 const { hashToken, maskTokenRef } = require('../utils/crypto');
 
 const QR_FORMAT_REGEX = /^FPQR1_[A-Za-z0-9_-]{32,128}$/;
+const QR_DAILY_RESET_TIMEZONE = process.env.QR_RESET_TIMEZONE || 'Asia/Kolkata';
+
+async function resetExpiredDailyQrCodes(dbClient = null, registrationId = null) {
+  const exec = dbClient ? (text, params) => dbClient.query(text, params) : query;
+  const params = [QR_DAILY_RESET_TIMEZONE];
+  const regFilter = registrationId ? 'AND registration_id = $2' : '';
+  if (registrationId) {
+    params.push(registrationId);
+  }
+
+  await exec(
+    `UPDATE qr_codes
+     SET scan_count = 0,
+         is_active = TRUE,
+         status = 'ACTIVE',
+         exhausted_at = NULL,
+         updated_at = NOW()
+     WHERE status != 'REVOKED'
+       AND (scan_count > 0 OR is_active = FALSE OR status = 'EXHAUSTED')
+       AND last_scanned_at IS NOT NULL
+       AND (last_scanned_at AT TIME ZONE $1)::date < (NOW() AT TIME ZONE $1)::date
+       ${regFilter}`,
+    params
+  );
+}
 
 async function insertScanLog(client, payload) {
   await client.query(
@@ -72,6 +97,8 @@ async function verifyAndConsumeFoodQr({
          q.max_scans,
          q.is_active,
          q.status AS qr_status,
+         (q.last_scanned_at IS NOT NULL
+          AND (q.last_scanned_at AT TIME ZONE $2)::date < (NOW() AT TIME ZONE $2)::date) AS needs_daily_reset,
          r.registration_code,
          r.status AS registration_status,
          r.college_name,
@@ -83,7 +110,7 @@ async function verifyAndConsumeFoodQr({
        JOIN users u ON u.id = r.user_id
        WHERE q.token_hash = $1
        FOR UPDATE OF q`,
-      [tokenHash]
+      [tokenHash, QR_DAILY_RESET_TIMEZONE]
     );
 
     if (rowRes.rowCount === 0) {
@@ -143,6 +170,17 @@ async function verifyAndConsumeFoodQr({
         remainingScans: null,
         student: null,
       };
+    }
+
+    if (
+      row.qr_status !== 'REVOKED' &&
+      row.needs_daily_reset &&
+      (row.scan_count > 0 || !row.is_active || row.qr_status === 'EXHAUSTED')
+    ) {
+      await resetExpiredDailyQrCodes(client, row.registration_id);
+      row.scan_count = 0;
+      row.is_active = true;
+      row.qr_status = 'ACTIVE';
     }
 
     if (row.qr_status === 'REVOKED') {
@@ -209,7 +247,7 @@ async function verifyAndConsumeFoodQr({
         deviceInfo,
         ipAddress,
         scanResult: 'LIMIT_REACHED',
-        reason: 'QR code has already reached the 3-scan maximum limit',
+        reason: 'QR code has reached today\'s 3-scan maximum limit',
         scanNumber: row.scan_count,
       });
 
@@ -217,7 +255,7 @@ async function verifyAndConsumeFoodQr({
         httpStatus: 409,
         outcome: 'LIMIT_REACHED',
         message: 'SCAN LIMIT REACHED',
-        reason: 'This QR code has already been scanned three times.',
+        reason: 'This QR code has already been scanned 3 times today. It will reset automatically tomorrow.',
         scanNumber: row.scan_count,
         maxScans: row.max_scans,
         remainingScans: 0,
@@ -260,7 +298,7 @@ async function verifyAndConsumeFoodQr({
       idempotencyKey,
       scanResult: 'SUCCESS',
       reason: isNowExhausted
-        ? 'Scan 3/3 completed; QR permanently deactivated'
+        ? 'Scan 3/3 completed for today; QR resets automatically on next date'
         : `Scan ${nextScanCount}/${row.max_scans} completed`,
       scanNumber: nextScanCount,
     });
@@ -797,6 +835,7 @@ async function listFestAccessLogs({
 }
 
 module.exports = {
+  resetExpiredDailyQrCodes,
   verifyAndConsumeFoodQr,
   listScanLogs,
   inspectFestAccessQr,

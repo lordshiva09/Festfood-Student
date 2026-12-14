@@ -81,7 +81,7 @@ export default function FoodQrCard({ student, foodQr, wrapperClassName = '' }) {
                         SCAN LIMIT REACHED
                       </div>
                       <p className="text-xs text-red-600 mt-1.5 leading-relaxed">
-                        This QR code has already been used 3 times and is no longer valid.
+                        This QR code has already been used 3 times today and will reset tomorrow.
                       </p>
                     </div>
                   )}
@@ -123,8 +123,8 @@ export default function FoodQrCard({ student, foodQr, wrapperClassName = '' }) {
                     }`}
                   >
                     {isExhausted
-                      ? 'This QR code has already been used 3 times and is no longer valid.'
-                      : 'Max 3 scans total · Redeemed scans are logged.'}
+                      ? 'This QR code has already been used 3 times today and resets tomorrow.'
+                      : 'Max 3 scans/day · Resets daily on next date.'}
                   </p>
 
                   {/* Remaining scans indicator */}

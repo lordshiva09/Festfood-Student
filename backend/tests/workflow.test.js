@@ -703,3 +703,146 @@ test('Deleted registrations stay deleted on Google Sheet sync and Delete All Use
   });
   assert.equal(syncAfterReset.rowsImported, 3);
 });
+
+test('Food QR resets automatically on the next calendar date while keeping REVOKED locked and logs preserved', async () => {
+  const adminLogin = await apiRequest('POST', '/api/auth/login', {
+    body: {
+      identifier: env.seed.adminUsername,
+      password: env.seed.adminPassword,
+      role: 'admin',
+    },
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token;
+
+  const scannerLogin = await apiRequest('POST', '/api/auth/login', {
+    body: {
+      identifier: env.seed.scannerUsername,
+      password: env.seed.scannerPassword,
+      role: 'scanner',
+    },
+  });
+  assert.equal(scannerLogin.status, 200);
+  const scannerToken = scannerLogin.data.token;
+
+  const regRes = await apiRequest('POST', '/api/registrations', {
+    body: {
+      firstName: 'Daily',
+      lastName: 'Reset',
+      addressLocation: 'Hazaribagh',
+      email: 'daily.reset@example.com',
+      mobileNumber: '9876543299',
+      whatsappNumber: '9876543299',
+      collegeName: 'VBU Hazaribagh',
+      department: 'MCA',
+      yearOfStudy: '1st Year',
+      course: 'MCA',
+      rollNumber: 'MCA-RESET-01',
+      registrationType: 'Individual',
+      events: ['Coding'],
+    },
+  });
+  assert.equal(regRes.status, 201);
+  const regId = regRes.data.id;
+
+  const approveRes = await apiRequest('POST', `/api/admin/registrations/${regId}/approve`, {
+    token: adminToken,
+  });
+  assert.equal(approveRes.status, 200);
+  const verifyToken = approveRes.data.verificationUrl.split('/verify/')[1];
+
+  const verify1 = await apiRequest('GET', `/api/verify/${verifyToken}`);
+  assert.equal(verify1.status, 200);
+  const qrPayload = verify1.data.foodQr.qrPayload;
+
+  // Exhaust all 3 scans on Day 1
+  for (let i = 1; i <= 3; i += 1) {
+    const scanRes = await apiRequest('POST', '/api/scanner/scan', {
+      token: scannerToken,
+      body: { qrToken: qrPayload, idempotencyKey: `day1-scan-${i}` },
+    });
+    assert.equal(scanRes.status, 200);
+    assert.equal(scanRes.data.scanNumber, i);
+  }
+
+  const blockedSameDay = await apiRequest('POST', '/api/scanner/scan', {
+    token: scannerToken,
+    body: { qrToken: qrPayload, idempotencyKey: 'day1-scan-4' },
+  });
+  assert.equal(blockedSameDay.status, 409);
+  assert.equal(blockedSameDay.data.outcome, 'LIMIT_REACHED');
+
+  // Simulate Day 2 by moving last_scanned_at to yesterday
+  await query(
+    `UPDATE qr_codes
+     SET last_scanned_at = NOW() - INTERVAL '1 day',
+         exhausted_at = NOW() - INTERVAL '1 day'
+     WHERE registration_id = $1`,
+    [regId]
+  );
+
+  // Verify endpoint immediately sees reset 0/3 ACTIVE pass on new date
+  const verifyDay2 = await apiRequest('GET', `/api/verify/${verifyToken}`);
+  assert.equal(verifyDay2.status, 200);
+  assert.equal(verifyDay2.data.foodQr.scanCount, 0);
+  assert.equal(verifyDay2.data.foodQr.remainingScans, 3);
+  assert.equal(verifyDay2.data.foodQr.isActive, true);
+  assert.equal(verifyDay2.data.foodQr.status, 'ACTIVE');
+  assert.equal(verifyDay2.data.foodQr.qrPayload, qrPayload);
+
+  // Admin details also shows 0/3 active scans
+  const adminDetailsDay2 = await apiRequest('GET', `/api/admin/registrations/${regId}`, {
+    token: adminToken,
+  });
+  assert.equal(adminDetailsDay2.status, 200);
+  assert.equal(adminDetailsDay2.data.registration.scan_count, 0);
+  assert.equal(adminDetailsDay2.data.registration.qr_status, 'ACTIVE');
+
+  // Direct scanner scan on Day 3 without calling /verify first also resets atomically
+  await apiRequest('POST', '/api/scanner/scan', {
+    token: scannerToken,
+    body: { qrToken: qrPayload, idempotencyKey: 'day2-scan-1' },
+  });
+  await apiRequest('POST', '/api/scanner/scan', {
+    token: scannerToken,
+    body: { qrToken: qrPayload, idempotencyKey: 'day2-scan-2' },
+  });
+  await apiRequest('POST', '/api/scanner/scan', {
+    token: scannerToken,
+    body: { qrToken: qrPayload, idempotencyKey: 'day2-scan-3' },
+  });
+  await query(
+    `UPDATE qr_codes
+     SET last_scanned_at = NOW() - INTERVAL '1 day',
+         exhausted_at = NOW() - INTERVAL '1 day'
+     WHERE registration_id = $1`,
+    [regId]
+  );
+
+  const directScanDay3 = await apiRequest('POST', '/api/scanner/scan', {
+    token: scannerToken,
+    body: { qrToken: qrPayload, idempotencyKey: 'day3-scan-1' },
+  });
+  assert.equal(directScanDay3.status, 200);
+  assert.equal(directScanDay3.data.outcome, 'SUCCESS');
+  assert.equal(directScanDay3.data.scanNumber, 1);
+  assert.equal(directScanDay3.data.remainingScans, 2);
+
+  // All 7 historical SUCCESS scan logs (3 + 3 + 1) remain preserved
+  const verifyAfterHistory = await apiRequest('GET', `/api/verify/${verifyToken}`);
+  assert.equal(verifyAfterHistory.data.foodQr.redemptions.length, 7);
+
+  // REVOKED QR must stay REVOKED even when a new date arrives
+  await query(
+    `UPDATE qr_codes
+     SET status = 'REVOKED', is_active = FALSE, last_scanned_at = NOW() - INTERVAL '1 day'
+     WHERE registration_id = $1`,
+    [regId]
+  );
+  const revokedScan = await apiRequest('POST', '/api/scanner/scan', {
+    token: scannerToken,
+    body: { qrToken: qrPayload, idempotencyKey: 'revoked-day4' },
+  });
+  assert.equal(revokedScan.status, 403);
+  assert.equal(revokedScan.data.outcome, 'INVALID');
+});
