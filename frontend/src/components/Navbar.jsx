@@ -10,6 +10,10 @@ export default function Navbar() {
   const user = getStoredUser();
   const nativeApp = isNativeApp();
 
+  if (location.pathname.startsWith('/verify')) {
+    return null;
+  }
+
   const handleLogout = async () => {
     await api.logout();
     clearAuthSession();
