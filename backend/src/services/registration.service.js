@@ -7,6 +7,7 @@ const {
   maskTokenRef,
   generateRegistrationCode,
   encryptSecret,
+  decryptSecret,
 } = require('../utils/crypto');
 const { logAdminAction } = require('../utils/audit');
 const { sendApprovalEmail, sendRejectionEmail } = require('./email.service');
@@ -396,6 +397,7 @@ async function getRegistrationDetails(id) {
        u.address_location,
        q.id AS qr_code_id,
        q.token_preview,
+       q.token_ciphertext,
        q.scan_count,
        q.max_scans,
        q.is_active AS qr_is_active,
@@ -416,7 +418,19 @@ async function getRegistrationDetails(id) {
     throw new AppError('Registration not found.', 404);
   }
 
-  const registration = res.rows[0];
+  const { token_ciphertext: tokenCiphertext, ...regWithoutCiphertext } = res.rows[0];
+  let qrPayload = null;
+  if (tokenCiphertext) {
+    try {
+      qrPayload = decryptSecret(tokenCiphertext);
+    } catch (_) {
+      qrPayload = null;
+    }
+  }
+  const registration = {
+    ...regWithoutCiphertext,
+    qr_payload: qrPayload,
+  };
 
   const [scanLogsRes, festAccessLogsRes, emailLogsRes] = await Promise.all([
     query(

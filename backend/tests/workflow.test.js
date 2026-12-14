@@ -227,6 +227,14 @@ test('Complete FestPass lifecycle: registration -> admin review -> email verific
   const qrPayload = verifyRes.data.foodQr.qrPayload;
   assert.ok(qrPayload.startsWith('FPQR1_'));
 
+  // 7.5 Admin registration details returns user details + decrypted qr_payload without leaking ciphertext
+  const adminDetailsRes = await apiRequest('GET', `/api/admin/registrations/${regId}`, {
+    token: adminToken,
+  });
+  assert.equal(adminDetailsRes.status, 200);
+  assert.equal(adminDetailsRes.data.registration.qr_payload, qrPayload);
+  assert.equal(adminDetailsRes.data.registration.token_ciphertext, undefined);
+
   // 8. Scanner rejects random/forged QR codes and logs INVALID
   const randomScan = await apiRequest('POST', '/api/scanner/scan', {
     token: scannerToken,

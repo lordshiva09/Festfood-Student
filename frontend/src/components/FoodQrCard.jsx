@@ -52,6 +52,10 @@ export default function FoodQrCard({ student, foodQr, wrapperClassName = '' }) {
             <p className="text-center text-xs font-medium text-slate-500 mt-1">
               Show this QR at food counter
             </p>
+            <p className="text-center text-xs font-extrabold text-[#1E1B4B] mt-1">
+              {student.fullName} &middot;{' '}
+              <span className="font-mono text-[#4338CA]">{student.registrationCode}</span>
+            </p>
 
             {/* QR Frame with 4 Royal Indigo / Navy Corner Brackets */}
             <div className="mt-5 flex justify-center">

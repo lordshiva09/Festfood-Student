@@ -725,7 +725,11 @@ export default function AdminDashboardPage() {
                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#004D32] hover:bg-[#00845A] text-white font-bold cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            {row.status === 'PENDING' ? 'Review' : 'Details'}
+                            {row.status === 'PENDING'
+                              ? 'Review'
+                              : row.qr_code_id
+                              ? 'Details & QR'
+                              : 'Details'}
                           </button>
 
                           {deleteConfirmRow === row.id ? (

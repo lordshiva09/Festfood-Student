@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   X,
   CheckCircle2,
@@ -684,44 +685,82 @@ export default function RegistrationDetailModal({
                 </div>
               )}
 
-              {/* Food QR & Fest Access Status */}
-              {reg.qr_code_id && (
-                <div className="space-y-3">
-                  <div className="p-4 rounded-2xl border border-emerald-200 bg-[#F4FAF7] flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <QrCode className="w-6 h-6 text-[#00845A]" />
-                      <div className="text-xs">
-                        <div className="font-extrabold text-[#004D32]">
-                          Food Collection QR ({reg.qr_status})
+              {/* Food QR & Digital Pass Preview */}
+              {reg.qr_code_id ? (
+                <div className="p-4 sm:p-5 rounded-2xl border border-emerald-200 bg-[#F4FAF7] flex flex-col sm:flex-row items-center gap-5">
+                  <div className="bg-white rounded-2xl p-3 border border-emerald-200 shadow-xs shrink-0 flex flex-col items-center">
+                    {reg.qr_payload && reg.qr_is_active && reg.scan_count < reg.max_scans ? (
+                      <QRCodeSVG
+                        value={reg.qr_payload}
+                        size={148}
+                        level="M"
+                        bgColor="#FFFFFF"
+                        fgColor="#0F172A"
+                      />
+                    ) : reg.qr_payload ? (
+                      <div className="relative flex flex-col items-center">
+                        <div className="opacity-35">
+                          <QRCodeSVG
+                            value={reg.qr_payload}
+                            size={148}
+                            level="M"
+                            bgColor="#FFFFFF"
+                            fgColor="#0F172A"
+                          />
                         </div>
-                        <div className="text-slate-600 font-mono">Ref: {reg.token_preview}</div>
+                        <span className="mt-1.5 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-extrabold">
+                          {reg.qr_status === 'EXHAUSTED' || reg.scan_count >= reg.max_scans
+                            ? 'LIMIT REACHED'
+                            : reg.qr_status}
+                        </span>
                       </div>
-                    </div>
-                    <div className="text-xs font-extrabold text-[#172033]">
-                      {reg.scan_count} / {reg.max_scans} Scans Used ({reg.max_scans - reg.scan_count}{' '}
-                      remaining)
-                    </div>
+                    ) : (
+                      <div className="w-[148px] h-[148px] flex items-center justify-center text-slate-400">
+                        <QrCode className="w-12 h-12" />
+                      </div>
+                    )}
                   </div>
 
-                  <div className="p-4 rounded-2xl border border-indigo-200 bg-[#EEF2FF]/60 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div>
-                      <div className="font-extrabold text-[#0F172A]">Fest Access Entry (1x)</div>
-                      <div className="text-slate-600">
-                        {reg.fest_access_granted && reg.fest_access_at
-                          ? `Granted at ${new Date(reg.fest_access_at).toLocaleString()}`
-                          : '1 Fest Access not redeemed yet'}
-                      </div>
+                  <div className="flex-1 min-w-0 space-y-2 text-xs text-center sm:text-left">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#DDF8EC] text-[#004D32] font-extrabold text-[11px]">
+                      <QrCode className="w-3.5 h-3.5" />
+                      Food Collection QR ({reg.qr_status})
                     </div>
-                    <span
-                      className={`px-3 py-1 rounded-full font-extrabold text-[11px] ${
-                        reg.fest_access_granted
-                          ? 'bg-[#DDF8EC] text-[#004D32]'
-                          : 'bg-amber-100 text-amber-900'
-                      }`}
-                    >
-                      {reg.fest_access_granted ? '1 ACCESS GRANTED' : 'AVAILABLE (1/1)'}
-                    </span>
+                    <div className="text-sm font-extrabold text-[#172033]">
+                      {reg.full_name} &middot;{' '}
+                      <span className="font-mono text-[#004D32]">{reg.registration_code}</span>
+                    </div>
+                    <div className="text-slate-600 font-mono text-[11px]">
+                      Ref: {reg.token_preview}
+                    </div>
+                    <div className="font-extrabold text-[#172033]">
+                      {reg.scan_count} / {reg.max_scans} Scans Used (
+                      {Math.max((reg.max_scans ?? 3) - (reg.scan_count ?? 0), 0)} remaining)
+                    </div>
+                    {(latestPreviewUrl || data.emailLogs?.find((m) => m.verification_url_preview)?.verification_url_preview) && (
+                      <div className="pt-1">
+                        <a
+                          href={
+                            latestPreviewUrl ||
+                            data.emailLogs.find((m) => m.verification_url_preview).verification_url_preview
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#004D32] hover:bg-[#00845A] text-white font-bold text-[11px]"
+                        >
+                          Open Student ID &amp; QR Pass <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    )}
                   </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50 text-xs text-slate-500 flex items-center gap-2.5">
+                  <QrCode className="w-5 h-5 text-slate-400 shrink-0" />
+                  <span>
+                    QR Code has not been generated yet. Click <strong>APPROVE</strong> above to
+                    issue this student&apos;s Digital Pass &amp; 3-Scan Food QR.
+                  </span>
                 </div>
               )}
 
