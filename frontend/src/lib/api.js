@@ -205,6 +205,14 @@ export const api = {
     });
   },
 
+  deleteAllRegistrations(status = 'ALL') {
+    const qs = new URLSearchParams({ status });
+    return request(`/api/admin/registrations?${qs.toString()}`, {
+      method: 'DELETE',
+      auth: true,
+    });
+  },
+
   getAdminScans(params = {}) {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
@@ -281,6 +289,13 @@ export const api = {
     return request('/api/admin/google-sheet/sync', {
       method: 'POST',
       body: sheetUrl ? { sheetUrl } : {},
+      auth: true,
+    });
+  },
+
+  resetSuppressedSheetRows() {
+    return request('/api/admin/google-sheet/reset-suppressed', {
+      method: 'POST',
       auth: true,
     });
   },

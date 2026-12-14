@@ -291,6 +291,7 @@ function mapObjectRowToRegistration(rawObj, fallbackRowId) {
   return {
     payload,
     photoUrl,
+    rawTimestamp: mapped.timestamp || null,
     externalSubmissionId: `gsheet:${externalHash}`,
   };
 }
@@ -443,7 +444,10 @@ async function fetchSheetCsv(exportUrl, fallbackUrl = null) {
 }
 
 async function importSingleRowObject(rawRowObj, { source, rowKey }) {
-  const { payload, photoUrl, externalSubmissionId } = mapObjectRowToRegistration(rawRowObj, rowKey);
+  const { payload, photoUrl, rawTimestamp, externalSubmissionId } = mapObjectRowToRegistration(
+    rawRowObj,
+    rowKey
+  );
   const parsed = registrationInputSchema.safeParse(payload);
 
   if (!parsed.success) {
@@ -455,6 +459,7 @@ async function importSingleRowObject(rawRowObj, { source, rowKey }) {
     const created = await createRegistration(parsed.data, photoUrl, {
       source,
       externalSubmissionId,
+      rawTimestamp,
     });
     return { status: 'imported', registration: created };
   } catch (err) {
@@ -713,6 +718,29 @@ function stopAutoSyncScheduler() {
   }
 }
 
+async function countSuppressedSheetSubmissions() {
+  const res = await query('SELECT COUNT(*)::int AS total FROM suppressed_sheet_submissions');
+  return res.rows[0]?.total || 0;
+}
+
+async function resetSuppressedSheetSubmissions(adminUser, ipAddress) {
+  const res = await query('DELETE FROM suppressed_sheet_submissions');
+  if (adminUser) {
+    await logAdminAction(
+      { query },
+      {
+        adminUser,
+        action: 'RESET_SUPPRESSED_SHEET_ROWS',
+        targetType: 'google_sheet',
+        targetId: 'suppressed_sheet_submissions',
+        details: { clearedCount: res.rowCount },
+        ipAddress,
+      }
+    );
+  }
+  return { clearedCount: res.rowCount };
+}
+
 module.exports = {
   parseCsvRows,
   parseGoogleSheetUrl,
@@ -724,4 +752,6 @@ module.exports = {
   buildAppsScriptTemplate,
   refreshAutoSyncScheduler,
   stopAutoSyncScheduler,
+  countSuppressedSheetSubmissions,
+  resetSuppressedSheetSubmissions,
 };

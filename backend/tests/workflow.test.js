@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { ensureDatabaseReady, closeDatabase, query } = require('../src/config/db');
+const { runMigrations } = require('../src/db/migrate');
 const { seedDefaultUsers } = require('../src/db/seed');
 const { createApp } = require('../src/app');
 const env = require('../src/config/env');
@@ -40,9 +41,11 @@ async function apiRequest(method, path, { body = null, token = null } = {}) {
 
 test.before(async () => {
   await ensureDatabaseReady();
+  await runMigrations();
   await seedDefaultUsers();
 
   // Clean transactional tables while keeping seeded admin/scanner accounts
+  await query('DELETE FROM suppressed_sheet_submissions');
   await query('DELETE FROM fest_access_logs');
   await query('DELETE FROM scan_logs');
   await query('DELETE FROM email_logs');
@@ -574,4 +577,121 @@ test('Google Sheet CSV sync & Google Form webhook import rows as PENDING and rem
     token: adminToken,
     body: { provider: 'preview' },
   });
+});
+
+test('Deleted registrations stay deleted on Google Sheet sync and Delete All Users cleans students safely', async () => {
+  const { syncFromGoogleSheet } = require('../src/services/googleSheetSync.service');
+
+  const adminLogin = await apiRequest('POST', '/api/auth/login', {
+    body: {
+      identifier: env.seed.adminUsername,
+      password: env.seed.adminPassword,
+      role: 'admin',
+    },
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token;
+
+  const sheetCsv = [
+    'Timestamp,Full Name,Last Name,Addess /Location,Email Address,Mobile Number,Whatsapp Number,University & Collage Name,Department,Current year of Study,Course,Student Roll Number,Registration Type,Select Event You Want to Participate',
+    '12/12/2026 10:00:00,Ankit,Verma,"Ranchi",ankit.del@example.com,9876543210,9876543210,"Ranchi University",CSE,2nd Year,B.Tech,CS-01,Individual,"Coding"',
+    '12/12/2026 10:05:00,Neha,Gupta,"Ranchi",neha.del@example.com,9876543211,9876543211,"Ranchi University",CSE,2nd Year,B.Tech,CS-02,Individual,"Dance"',
+    '12/12/2026 10:10:00,Karan,Singh,"Ranchi",karan.keep@example.com,9876543212,9876543212,"Ranchi University",CSE,3rd Year,B.Tech,CS-03,Individual,"Gaming"',
+  ].join('\n');
+
+  const sync1 = await syncFromGoogleSheet({ csvContentOverride: sheetCsv, triggerType: 'TEST' });
+  assert.equal(sync1.rowsImported, 3);
+
+  // Approve Ankit, leave Neha & Karan as PENDING
+  const ankitId = sync1.importedItems[0].id;
+  const nehaId = sync1.importedItems[1].id;
+
+  const approveAnkit = await apiRequest('POST', `/api/admin/registrations/${ankitId}/approve`, {
+    token: adminToken,
+  });
+  assert.equal(approveAnkit.status, 200);
+
+  // Delete BOTH an APPROVED user (Ankit) and a PENDING user (Neha)
+  const delAnkit = await apiRequest('DELETE', `/api/admin/registrations/${ankitId}`, {
+    token: adminToken,
+  });
+  assert.equal(delAnkit.status, 200);
+
+  const delNeha = await apiRequest('DELETE', `/api/admin/registrations/${nehaId}`, {
+    token: adminToken,
+  });
+  assert.equal(delNeha.status, 200);
+
+  // Re-syncing the exact same Google Sheet must NOT bring Ankit or Neha back into PENDING
+  const sync2 = await syncFromGoogleSheet({ csvContentOverride: sheetCsv, triggerType: 'TEST' });
+  assert.equal(sync2.rowsImported, 0);
+  assert.equal(sync2.rowsSkipped, 3);
+
+  const afterDelList = await apiRequest('GET', '/api/admin/registrations?status=ALL', {
+    token: adminToken,
+  });
+  const emailsAfterDel = afterDelList.data.items.map((r) => r.email);
+  assert.ok(!emailsAfterDel.includes('ankit.del@example.com'));
+  assert.ok(!emailsAfterDel.includes('neha.del@example.com'));
+  assert.ok(emailsAfterDel.includes('karan.keep@example.com'));
+
+  // Test Delete All with status=PENDING: leaves approved registrations intact, removes PENDING Karan
+  const karanRow = afterDelList.data.items.find((r) => r.email === 'karan.keep@example.com');
+  assert.equal(karanRow.status, 'PENDING');
+
+  const deleteAllPending = await apiRequest('DELETE', '/api/admin/registrations?status=PENDING', {
+    token: adminToken,
+  });
+  assert.equal(deleteAllPending.status, 200);
+  assert.ok(deleteAllPending.data.deletedCount >= 1);
+
+  const listAfterPendingClear = await apiRequest('GET', '/api/admin/registrations?status=PENDING', {
+    token: adminToken,
+  });
+  assert.equal(listAfterPendingClear.data.total, 0);
+
+  const listApprovedAfterPendingClear = await apiRequest(
+    'GET',
+    '/api/admin/registrations?status=APPROVED',
+    { token: adminToken }
+  );
+  assert.ok(listApprovedAfterPendingClear.data.total >= 1);
+
+  // Test Delete ALL Users: wipes remaining student registrations, preserves admin & scanner accounts
+  const deleteAllRes = await apiRequest('DELETE', '/api/admin/registrations?status=ALL', {
+    token: adminToken,
+  });
+  assert.equal(deleteAllRes.status, 200);
+  assert.ok(deleteAllRes.data.deletedCount >= 1);
+
+  const emptyList = await apiRequest('GET', '/api/admin/registrations?status=ALL', {
+    token: adminToken,
+  });
+  assert.equal(emptyList.data.total, 0);
+
+  const staffCount = await query(
+    `SELECT (SELECT COUNT(*)::int FROM admin_users) AS admins,
+            (SELECT COUNT(*)::int FROM scanner_users) AS scanners`
+  );
+  assert.ok(staffCount.rows[0].admins >= 1);
+  assert.ok(staffCount.rows[0].scanners >= 1);
+
+  // Sync after Delete All stays skipped until explicit reset
+  const sync3 = await syncFromGoogleSheet({ csvContentOverride: sheetCsv, triggerType: 'TEST' });
+  assert.equal(sync3.rowsImported, 0);
+
+  const sheetCfg = await apiRequest('GET', '/api/admin/google-sheet', { token: adminToken });
+  assert.ok(sheetCfg.data.suppressedCount >= 3);
+
+  const resetRes = await apiRequest('POST', '/api/admin/google-sheet/reset-suppressed', {
+    token: adminToken,
+  });
+  assert.equal(resetRes.status, 200);
+  assert.ok(resetRes.data.clearedCount >= 3);
+
+  const syncAfterReset = await syncFromGoogleSheet({
+    csvContentOverride: sheetCsv,
+    triggerType: 'TEST',
+  });
+  assert.equal(syncAfterReset.rowsImported, 3);
 });

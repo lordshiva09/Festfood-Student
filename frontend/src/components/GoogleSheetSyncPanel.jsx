@@ -33,6 +33,8 @@ export default function GoogleSheetSyncPanel({ onSyncCompleted }) {
   const [error, setError] = useState('');
   const [copiedScript, setCopiedScript] = useState(false);
   const [showWebhookSection, setShowWebhookSection] = useState(false);
+  const [suppressedCount, setSuppressedCount] = useState(0);
+  const [resettingSuppressed, setResettingSuppressed] = useState(false);
 
   const loadConfig = async () => {
     setLoading(true);
@@ -45,6 +47,7 @@ export default function GoogleSheetSyncPanel({ onSyncCompleted }) {
       setSyncIntervalSeconds(res.settings?.syncIntervalSeconds || 60);
       setLastSyncedAt(res.settings?.lastSyncedAt || null);
       setSyncRuns(res.syncRuns || []);
+      setSuppressedCount(res.suppressedCount || 0);
       setAppsScriptCode(res.appsScriptCode || '');
       setWebhookEndpoint(res.webhookEndpoint || '');
       setWebhookSecret(res.webhookSecret || '');
@@ -103,6 +106,23 @@ export default function GoogleSheetSyncPanel({ onSyncCompleted }) {
       await loadConfig();
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleResetSuppressed = async () => {
+    setResettingSuppressed(true);
+    setError('');
+    try {
+      const res = await api.resetSuppressedSheetRows();
+      setFeedback({
+        title: `Cleared deleted-row skip memory (${res.clearedCount} rows)`,
+        details: 'Previously deleted Google Sheet rows can now be re-imported on your next Sync.',
+      });
+      await loadConfig();
+    } catch (err) {
+      setError(err.message || 'Could not reset deleted-row skip memory.');
+    } finally {
+      setResettingSuppressed(false);
     }
   };
 
@@ -266,6 +286,23 @@ export default function GoogleSheetSyncPanel({ onSyncCompleted }) {
                 {saving ? 'Saving...' : 'Save Settings'}
               </button>
             </div>
+
+            {suppressedCount > 0 && (
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700">
+                <span>
+                  <strong>{suppressedCount}</strong> deleted Google Sheet entry(ies) are hidden so
+                  they do not come back to <strong>PENDING</strong>.
+                </span>
+                <button
+                  type="button"
+                  disabled={resettingSuppressed}
+                  onClick={handleResetSuppressed}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 font-bold text-[#004D32] cursor-pointer"
+                >
+                  {resettingSuppressed ? 'Clearing...' : 'Allow Deleted Rows to Re-Sync'}
+                </button>
+              </div>
+            )}
           </form>
         </div>
 

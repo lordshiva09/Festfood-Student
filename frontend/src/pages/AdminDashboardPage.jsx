@@ -15,6 +15,7 @@ import {
   Shield,
   RefreshCw,
   Mail,
+  AlertTriangle,
 } from 'lucide-react';
 import { api, getStoredUser } from '../lib/api';
 import RegistrationDetailModal from '../components/RegistrationDetailModal';
@@ -43,6 +44,10 @@ export default function AdminDashboardPage() {
   const [regLoading, setRegLoading] = useState(true);
   const [selectedRegId, setSelectedRegId] = useState(null);
   const [deleteConfirmRow, setDeleteConfirmRow] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [actionBanner, setActionBanner] = useState(null);
 
   // Scans state
   const [scanResultFilter, setScanResultFilter] = useState('ALL');
@@ -200,14 +205,57 @@ export default function AdminDashboardPage() {
   };
 
   const handleQuickDelete = async (id) => {
+    setDeletingId(id);
+    setActionBanner(null);
     try {
-      await api.deleteRegistration(id);
+      const res = await api.deleteRegistration(id);
       setDeleteConfirmRow(null);
-      await loadRegistrations();
+      setRegistrations((prev) => prev.filter((r) => r.id !== id));
+      setActionBanner({
+        tone: 'success',
+        text: `Deleted registration ${res.registrationCode || ''}. Deleted Google Sheet rows stay hidden and will not re-import into PENDING.`,
+      });
+      await loadRegistrations({ silent: true });
     } catch (err) {
-      alert(err.message || 'Delete failed.');
+      setActionBanner({ tone: 'error', text: err.message || 'Delete failed.' });
+    } finally {
+      setDeletingId(null);
     }
   };
+
+  const handleDeleteAll = async (targetStatus) => {
+    setBulkDeleting(true);
+    setActionBanner(null);
+    try {
+      const res = await api.deleteAllRegistrations(targetStatus);
+      setBulkDeleteOpen(false);
+      setDeleteConfirmRow(null);
+      if (targetStatus === 'ALL' || targetStatus === statusFilter) {
+        setRegistrations([]);
+      }
+      setActionBanner({
+        tone: 'success',
+        text:
+          res.deletedCount > 0
+            ? `Deleted ${res.deletedCount} ${targetStatus === 'ALL' ? '' : `${targetStatus} `}registration(s). Staff accounts (Admin & Scanner) remain safe, and deleted sheet rows will not come back to PENDING.`
+            : `No ${targetStatus === 'ALL' ? '' : `${targetStatus} `}registrations found to delete.`,
+      });
+      await loadRegistrations({ silent: true });
+    } catch (err) {
+      setActionBanner({ tone: 'error', text: err.message || 'Delete all failed.' });
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const statusTotalCount =
+    statusFilter === 'PENDING'
+      ? stats.pending_registrations
+      : statusFilter === 'APPROVED'
+      ? stats.approved_registrations
+      : statusFilter === 'REJECTED'
+      ? stats.rejected_registrations
+      : stats.total_registrations;
 
   const handleCreateScanner = async (e) => {
     e.preventDefault();
@@ -487,18 +535,100 @@ export default function AdminDashboardPage() {
               ))}
             </div>
 
-            {/* Search */}
-            <div className="relative w-full lg:w-96">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name, Reg ID, email, or phone..."
-                className="w-full rounded-xl border border-slate-200 pl-10 pr-4 py-2 text-xs focus:outline-none focus:border-[#00845A] focus:ring-2 focus:ring-[#DDF8EC]"
-              />
+            {/* Search & Bulk Delete */}
+            <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+              <div className="relative flex-1 sm:w-80">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by name, Reg ID, email, or phone..."
+                  className="w-full rounded-xl border border-slate-200 pl-10 pr-4 py-2 text-xs focus:outline-none focus:border-[#00845A] focus:ring-2 focus:ring-[#DDF8EC]"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={bulkDeleting || (stats.total_registrations === 0 && registrations.length === 0)}
+                onClick={() => setBulkDeleteOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 disabled:opacity-50 text-xs font-extrabold text-red-700 cursor-pointer shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete All Users
+              </button>
             </div>
           </div>
+
+          {actionBanner && (
+            <div
+              className={`mx-5 mt-4 rounded-2xl border px-4 py-3 text-xs font-bold flex items-center justify-between gap-3 ${
+                actionBanner.tone === 'error'
+                  ? 'bg-red-50 border-red-200 text-red-900'
+                  : 'bg-[#DDF8EC] border-emerald-300 text-[#004D32]'
+              }`}
+            >
+              <span>{actionBanner.text}</span>
+              <button
+                type="button"
+                onClick={() => setActionBanner(null)}
+                className="text-xs underline opacity-80 hover:opacity-100 cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {bulkDeleteOpen && (
+            <div className="mx-5 mt-4 rounded-2xl bg-red-50 border-2 border-red-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-2.5 text-xs text-red-950">
+                <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-extrabold">Delete Multiple Student Registrations?</div>
+                  <p className="text-red-800 mt-0.5 leading-relaxed">
+                    Removes selected student registrations, QR passes, and verification links
+                    permanently. Admin &amp; Food Scanner logins are untouched, and deleted Google
+                    Sheet rows stay hidden from auto-sync.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {statusFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    disabled={bulkDeleting || statusTotalCount === 0}
+                    onClick={() => handleDeleteAll(statusFilter)}
+                    className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {bulkDeleting
+                      ? 'Deleting...'
+                      : `Delete All ${statusFilter} (${statusTotalCount})`}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={bulkDeleting || stats.total_registrations === 0}
+                  onClick={() => handleDeleteAll('ALL')}
+                  className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  {bulkDeleting
+                    ? 'Deleting...'
+                    : `Delete ALL Users (${stats.total_registrations})`}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={bulkDeleting}
+                  onClick={() => setBulkDeleteOpen(false)}
+                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
 
           {regLoading ? (
             <div className="p-12 text-center text-sm text-slate-500">
@@ -602,10 +732,11 @@ export default function AdminDashboardPage() {
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
+                                disabled={deletingId === row.id}
                                 onClick={() => handleQuickDelete(row.id)}
-                                className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white font-bold cursor-pointer"
+                                className="px-2.5 py-1.5 rounded-lg bg-red-600 disabled:opacity-50 text-white font-bold cursor-pointer"
                               >
-                                Confirm
+                                {deletingId === row.id ? 'Deleting...' : 'Confirm'}
                               </button>
                               <button
                                 type="button"

@@ -36,15 +36,147 @@ async function generateUniqueRegistrationCode(client) {
   throw new AppError('Could not generate a unique registration code. Please try again.', 500);
 }
 
+function parseNumericSheetDateCandidates(rawTimestamp) {
+  const match = String(rawTimestamp || '')
+    .trim()
+    .match(
+      /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i
+    );
+  if (!match) return null;
+
+  const first = Number(match[1]);
+  const second = Number(match[2]);
+  const year = Number(match[3]);
+  let hour = match[4] !== undefined ? Number(match[4]) : 0;
+  const minute = match[5] !== undefined ? Number(match[5]) : 0;
+  const secondPart = match[6] !== undefined ? Number(match[6]) : 0;
+  const ampm = match[7]?.toUpperCase();
+
+  if (ampm === 'PM' && hour < 12) hour += 12;
+  if (ampm === 'AM' && hour === 12) hour = 0;
+
+  const pairs = [];
+  if (first > 12 && second <= 12) pairs.push([second, first]);
+  else if (second > 12 && first <= 12) pairs.push([first, second]);
+  else {
+    pairs.push([first, second]);
+    if (first !== second) pairs.push([second, first]);
+  }
+
+  const timestamps = [];
+  for (const [month, day] of pairs) {
+    if (month < 1 || month > 12 || day < 1 || day > 31) continue;
+    const d = new Date(year, month - 1, day, hour, minute, secondPart);
+    if (d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day) {
+      timestamps.push(d.getTime());
+    }
+  }
+  return timestamps;
+}
+
+function isSubmissionUnambiguouslyAfter(rawTimestamp, suppressedAt) {
+  const suppressedMs = new Date(suppressedAt).getTime();
+  if (!Number.isFinite(suppressedMs)) return false;
+
+  const trimmed = String(rawTimestamp || '').trim();
+  if (!trimmed) return false;
+
+  const slashCandidates = parseNumericSheetDateCandidates(trimmed);
+  if (slashCandidates) {
+    return (
+      slashCandidates.length > 0 &&
+      slashCandidates.every((ms) => ms > suppressedMs + 60 * 1000)
+    );
+  }
+
+  const parsedMs = Date.parse(trimmed);
+  return Number.isFinite(parsedMs) && parsedMs > suppressedMs + 60 * 1000;
+}
+
+async function recordSuppressedSubmissions(client, deletedRows) {
+  for (const row of deletedRows) {
+    const email = String(row.email || '').trim().toLowerCase();
+    const isSheetRow =
+      Boolean(row.external_submission_id) ||
+      row.source === 'GOOGLE_SHEET_SYNC' ||
+      row.source === 'GOOGLE_FORM_WEBHOOK';
+
+    if (!isSheetRow || !email) continue;
+
+    if (row.external_submission_id) {
+      await client.query(
+        `INSERT INTO suppressed_sheet_submissions (external_submission_id, email, source, suppressed_at)
+         VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (external_submission_id) DO UPDATE
+           SET email = EXCLUDED.email,
+               source = EXCLUDED.source,
+               suppressed_at = NOW()`,
+        [row.external_submission_id, email, row.source || null]
+      );
+    } else {
+      await client.query(
+        `INSERT INTO suppressed_sheet_submissions (external_submission_id, email, source, suppressed_at)
+         VALUES (NULL, $1, $2, NOW())`,
+        [email, row.source || null]
+      );
+    }
+  }
+}
+
+async function cleanupOrphanUsers(client, userIds) {
+  const uniqueIds = [...new Set((userIds || []).filter(Boolean))];
+  if (uniqueIds.length === 0) return;
+  await client.query(
+    `DELETE FROM users u
+     WHERE u.id = ANY($1::uuid[])
+       AND NOT EXISTS (SELECT 1 FROM registrations r WHERE r.user_id = u.id)`,
+    [uniqueIds]
+  );
+}
+
 async function createRegistration(
   data,
   photoPath = null,
-  { source = 'WEBSITE', externalSubmissionId = null } = {}
+  { source = 'WEBSITE', externalSubmissionId = null, rawTimestamp = null } = {}
 ) {
   const normalizedEmail = data.email.trim().toLowerCase();
   const fullName = buildFullName(data.firstName, data.lastName);
+  const isSheetImport = source === 'GOOGLE_SHEET_SYNC' || source === 'GOOGLE_FORM_WEBHOOK';
 
   return withTransaction(async (client) => {
+    if (isSheetImport && externalSubmissionId) {
+      const suppressedExt = await client.query(
+        `SELECT id FROM suppressed_sheet_submissions WHERE external_submission_id = $1 LIMIT 1`,
+        [externalSubmissionId]
+      );
+      if (suppressedExt.rowCount > 0) {
+        throw new AppError(
+          `Google Sheet submission (${normalizedEmail}) was deleted in FestPass and stays hidden.`,
+          409
+        );
+      }
+    }
+
+    if (isSheetImport) {
+      const suppressedEmail = await client.query(
+        `SELECT suppressed_at
+         FROM suppressed_sheet_submissions
+         WHERE email = $1
+         ORDER BY suppressed_at DESC
+         LIMIT 1`,
+        [normalizedEmail]
+      );
+      if (
+        suppressedEmail.rowCount > 0 &&
+        !isSubmissionUnambiguouslyAfter(rawTimestamp, suppressedEmail.rows[0].suppressed_at)
+      ) {
+        throw new AppError(
+          `Submission for ${normalizedEmail} was deleted in FestPass and will not re-import automatically.`,
+          409
+        );
+      }
+    }
+
     if (externalSubmissionId) {
       const existingExt = await client.query(
         `SELECT id, registration_code, status FROM registrations WHERE external_submission_id = $1 LIMIT 1`,
@@ -648,7 +780,8 @@ async function rejectRegistration(id, { reason, sendEmail }, adminUser, ipAddres
 async function deleteRegistration(id, adminUser, ipAddress) {
   return withTransaction(async (client) => {
     const regRes = await client.query(
-      `SELECT r.id, r.registration_code, r.status, u.full_name, u.email
+      `SELECT r.id, r.user_id, r.registration_code, r.status, r.source, r.external_submission_id,
+              u.full_name, u.email
        FROM registrations r
        JOIN users u ON u.id = r.user_id
        WHERE r.id = $1
@@ -661,6 +794,8 @@ async function deleteRegistration(id, adminUser, ipAddress) {
     }
 
     const reg = regRes.rows[0];
+
+    await recordSuppressedSubmissions(client, [reg]);
 
     await logAdminAction(client, {
       adminUser,
@@ -677,8 +812,67 @@ async function deleteRegistration(id, adminUser, ipAddress) {
     });
 
     await client.query('DELETE FROM registrations WHERE id = $1', [id]);
+    await cleanupOrphanUsers(client, [reg.user_id]);
 
     return { deleted: true, registrationCode: reg.registration_code };
+  });
+}
+
+async function deleteAllRegistrations({ status = 'ALL' } = {}, adminUser, ipAddress) {
+  const normalizedStatus = String(status || 'ALL').trim().toUpperCase();
+  if (!['ALL', 'PENDING', 'APPROVED', 'REJECTED'].includes(normalizedStatus)) {
+    throw new AppError('Invalid status filter for bulk delete.', 400);
+  }
+
+  return withTransaction(async (client) => {
+    const whereClause = normalizedStatus === 'ALL' ? '' : 'WHERE r.status = $1';
+    const params = normalizedStatus === 'ALL' ? [] : [normalizedStatus];
+
+    const rowsRes = await client.query(
+      `SELECT r.id, r.user_id, r.registration_code, r.status, r.source, r.external_submission_id,
+              u.full_name, u.email
+       FROM registrations r
+       JOIN users u ON u.id = r.user_id
+       ${whereClause}
+       FOR UPDATE OF r`,
+      params
+    );
+
+    if (rowsRes.rowCount === 0) {
+      return {
+        deleted: true,
+        deletedCount: 0,
+        status: normalizedStatus,
+      };
+    }
+
+    const rows = rowsRes.rows;
+    const regIds = rows.map((r) => r.id);
+    const userIds = rows.map((r) => r.user_id);
+
+    await recordSuppressedSubmissions(client, rows);
+
+    await client.query('DELETE FROM registrations WHERE id = ANY($1::uuid[])', [regIds]);
+    await cleanupOrphanUsers(client, userIds);
+
+    await logAdminAction(client, {
+      adminUser,
+      action: 'DELETE_ALL_REGISTRATIONS',
+      targetType: 'registration',
+      targetId: normalizedStatus,
+      details: {
+        statusFilter: normalizedStatus,
+        deletedCount: rows.length,
+        sampleCodes: rows.slice(0, 10).map((r) => r.registration_code),
+      },
+      ipAddress,
+    });
+
+    return {
+      deleted: true,
+      deletedCount: rows.length,
+      status: normalizedStatus,
+    };
   });
 }
 
@@ -692,4 +886,5 @@ module.exports = {
   resendVerificationEmail,
   rejectRegistration,
   deleteRegistration,
+  deleteAllRegistrations,
 };

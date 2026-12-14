@@ -17,6 +17,7 @@ const {
   resendVerificationEmail,
   rejectRegistration,
   deleteRegistration,
+  deleteAllRegistrations,
 } = require('../services/registration.service');
 const { listScanLogs, listFestAccessLogs } = require('../services/qr.service');
 const {
@@ -35,6 +36,8 @@ const {
   syncFromGoogleSheet,
   listSyncRuns,
   buildAppsScriptTemplate,
+  countSuppressedSheetSubmissions,
+  resetSuppressedSheetSubmissions,
 } = require('../services/googleSheetSync.service');
 const {
   getEmailSettingsForAdmin,
@@ -155,6 +158,19 @@ router.post('/registrations/:id/reject', async (req, res, next) => {
     const result = await rejectRegistration(
       req.params.id,
       parsed.data,
+      req.user,
+      getClientIp(req)
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/registrations', async (req, res, next) => {
+  try {
+    const result = await deleteAllRegistrations(
+      { status: req.query.status || req.body?.status || 'ALL' },
       req.user,
       getClientIp(req)
     );
@@ -354,14 +370,16 @@ router.get('/audit-logs', async (req, res, next) => {
 
 router.get('/google-sheet', async (req, res, next) => {
   try {
-    const [settings, syncRuns] = await Promise.all([
+    const [settings, syncRuns, suppressedCount] = await Promise.all([
       getGoogleSheetSettings(),
       listSyncRuns(20),
+      countSuppressedSheetSubmissions(),
     ]);
     const backendOrigin = `${req.protocol}://${req.get('host')}`;
     res.json({
       settings,
       syncRuns,
+      suppressedCount,
       webhookEndpoint: `${backendOrigin}/api/integrations/google-form/webhook`,
       webhookSecret: env.googleWebhookSecret,
       appsScriptCode: buildAppsScriptTemplate({
@@ -369,6 +387,15 @@ router.get('/google-sheet', async (req, res, next) => {
         webhookSecret: env.googleWebhookSecret,
       }),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/google-sheet/reset-suppressed', async (req, res, next) => {
+  try {
+    const result = await resetSuppressedSheetSubmissions(req.user, getClientIp(req));
+    res.json(result);
   } catch (err) {
     next(err);
   }

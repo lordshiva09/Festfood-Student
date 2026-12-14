@@ -210,3 +210,14 @@ CREATE TABLE IF NOT EXISTS fest_access_logs (
 CREATE INDEX IF NOT EXISTS idx_fest_access_logs_accessed_at ON fest_access_logs (accessed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_fest_access_logs_reg_code ON fest_access_logs (registration_code);
 CREATE INDEX IF NOT EXISTS idx_fest_access_logs_result ON fest_access_logs (access_result);
+
+CREATE TABLE IF NOT EXISTS suppressed_sheet_submissions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  external_submission_id VARCHAR(255) UNIQUE,
+  email VARCHAR(255) NOT NULL,
+  source VARCHAR(40),
+  suppressed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_suppressed_sheet_email
+  ON suppressed_sheet_submissions (email);
